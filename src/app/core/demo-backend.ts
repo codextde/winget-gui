@@ -14,7 +14,6 @@ import {
   WingetState,
 } from './api';
 import { CATALOG, INSTALLED } from './demo-data';
-import { ICONS } from './demo-icons';
 import { isFinished } from './row-state';
 
 const SOURCE = 'winget';
@@ -165,12 +164,8 @@ export class DemoBackend extends Backend {
     };
   }
 
-  async icons(ids: string[]): Promise<Record<string, string>> {
-    await this.wait(200);
-    return Object.fromEntries(
-      ids.filter((id) => id in ICONS).map((id) => [id, iconUrl(ICONS[id])]),
-    );
-  }
+  /** Outside Windows nobody can read the real ones; the logos of Discover take their place. */
+  icons = async () => ({});
 
   jobs = async () => this.queue;
 
@@ -336,9 +331,4 @@ function older(version: string): string[] {
     .map((step) => parseInt(minor, 10) - step)
     .filter((number) => number >= 0)
     .map((number) => [major, number, ...rest.map(() => '0')].join('.'));
-}
-
-function iconUrl({ color, path }: { color: string; path: string }): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect x="2" y="2" width="44" height="44" rx="9" fill="${color}"/><path fill="#fff" transform="translate(11 11) scale(1.083)" d="${path}"/></svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
