@@ -1,1 +1,0 @@
-{"main":{"identifier":"main","description":"The window only listens to events; everything else goes through the app's own commands","local":true,"windows":["main"],"permissions":["core:event:allow-listen","core:event:allow-unlisten"]}}
