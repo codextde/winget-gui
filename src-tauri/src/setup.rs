@@ -1,14 +1,19 @@
 //! Gets winget onto PCs without it: new user accounts, Windows 10 before the first Store update, trimmed installations.
 
-use std::io::{Cursor, Read};
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use windows::ApplicationModel::PackageVersion;
 use windows::Foundation::Uri;
-use windows::Management::Deployment::{DeploymentOptions, DeploymentProgress, DeploymentResult, PackageManager};
+use windows::Management::Deployment::{DeploymentOptions, DeploymentProgress, PackageManager};
+use windows::System::ProcessorArchitecture;
 use windows::core::{HSTRING, Ref, Result};
 use windows_collections::IIterable;
-use windows_future::{AsyncOperationProgressHandler, IAsyncOperationWithProgress};
+use windows_future::AsyncOperationProgressHandler;
 
 use crate::error::{AppError, ErrorCode};
 use crate::model::{SetupProgress, SetupStep};
@@ -16,11 +21,21 @@ use crate::winget::Winget;
 
 const FAMILY: &str = "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe";
 const RELEASE: &str = "https://github.com/microsoft/winget-cli/releases/latest/download";
-const ARCHITECTURE: &str = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+const MICROSOFT: &str = "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US";
+/// ERROR_INSTALL_RESOLVE_DEPENDENCY_FAILED
+const MISSING_DEPENDENCY: &str = "0x80073CF3";
+#[cfg(target_arch = "aarch64")]
+const ARCHITECTURE: &str = "arm64";
+#[cfg(target_arch = "aarch64")]
+const PROCESSOR: ProcessorArchitecture = ProcessorArchitecture::Arm64;
+#[cfg(not(target_arch = "aarch64"))]
+const ARCHITECTURE: &str = "x64";
+#[cfg(not(target_arch = "aarch64"))]
+const PROCESSOR: ProcessorArchitecture = ProcessorArchitecture::X64;
 
 type Report = dyn Fn(SetupProgress) + Send + Sync;
 
-pub async fn install(report: std::sync::Arc<Report>) -> std::result::Result<(), AppError> {
+pub async fn install(report: Arc<Report>) -> std::result::Result<(), AppError> {
     let step = |step, progress| report(SetupProgress { step, progress });
 
     // Most PCs have it on the disk and only this user account doesn't know yet.
@@ -36,13 +51,7 @@ pub async fn install(report: std::sync::Arc<Report>) -> std::result::Result<(), 
         return Ok(());
     }
 
-    step(SetupStep::Download, Some(0.0));
-    let folder = std::env::temp_dir().join(format!("winget-gui-setup-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).map_err(AppError::unknown)?;
-    let result = download_and_install(&folder, report.clone()).await;
-    _ = std::fs::remove_dir_all(&folder);
-    result?;
-
+    download_latest(report.clone()).await?;
     if !answers().await {
         return Err(AppError::new(ErrorCode::WingetMissing));
     }
@@ -50,35 +59,70 @@ pub async fn install(report: std::sync::Arc<Report>) -> std::result::Result<(), 
     Ok(())
 }
 
-async fn download_and_install(folder: &Path, report: std::sync::Arc<Report>) -> std::result::Result<(), AppError> {
+/// The newest version from Microsoft's releases on GitHub.
+pub async fn download_latest(report: Arc<Report>) -> std::result::Result<(), AppError> {
+    report(SetupProgress {
+        step: SetupStep::Download,
+        progress: Some(0.0),
+    });
+    let folder = std::env::temp_dir().join(format!("winget-gui-setup-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).map_err(AppError::unknown)?;
+    let result = download_and_install(&folder, report).await;
+    _ = std::fs::remove_dir_all(&folder);
+    result
+}
+
+async fn download_and_install(folder: &Path, report: Arc<Report>) -> std::result::Result<(), AppError> {
     let client = reqwest::Client::builder()
         .user_agent("winget-gui")
         .connect_timeout(Duration::from_secs(20))
         .build()
         .map_err(offline)?;
-    let parts = download(&client, "DesktopAppInstaller_Dependencies.zip", |_| {}).await?;
-    let dependencies = unpack(&parts, folder)?;
+    let bundle = folder.join("winget.msixbundle");
     let progress = report.clone();
-    let bundle = download(&client, &format!("{FAMILY}.msixbundle"), move |done| {
+    download(&client, &format!("{FAMILY}.msixbundle"), &bundle, move |done| {
         progress(SetupProgress {
             step: SetupStep::Download,
             progress: Some(done),
         })
     })
     .await?;
-    let file = folder.join("winget.msixbundle");
-    std::fs::write(&file, bundle).map_err(AppError::unknown)?;
 
+    // The runtimes it needs are 100 MB more, already on almost every PC and often in use, so only when Windows misses them.
+    match add(bundle.clone(), Vec::new(), report.clone()).await {
+        Err(error) if error.detail.as_deref() == Some(MISSING_DEPENDENCY) => {}
+        result => return result,
+    }
+    let archive = folder.join("dependencies.zip");
+    let progress = report.clone();
+    download(&client, "DesktopAppInstaller_Dependencies.zip", &archive, move |done| {
+        progress(SetupProgress {
+            step: SetupStep::Download,
+            progress: Some(done),
+        })
+    })
+    .await?;
+    let missing = unpack(&archive, folder)?.into_iter().filter(|path| !present(path)).collect();
+    add(bundle, missing, report).await
+}
+
+/// Windows checks Microsoft's signature on every package itself.
+async fn add(package: PathBuf, dependencies: Vec<PathBuf>, report: Arc<Report>) -> std::result::Result<(), AppError> {
     report(SetupProgress {
         step: SetupStep::Install,
         progress: None,
     });
-    // Windows checks Microsoft's signature on every package itself.
     let result = blocking(move || {
-        let needed = dependencies.iter().map(|path| uri(path).map(Some)).collect::<Result<Vec<_>>>()?;
-        let needed: IIterable<Uri> = needed.into();
-        let operation = PackageManager::new()?.AddPackageAsync(&uri(&file)?, &needed, DeploymentOptions::ForceTargetApplicationShutdown)?;
-        watch(&operation, report)?;
+        let dependencies = dependencies.iter().map(|path| uri(path).map(Some)).collect::<Result<Vec<_>>>()?;
+        let dependencies: IIterable<Uri> = dependencies.into();
+        let operation = PackageManager::new()?.AddPackageAsync(&uri(&package)?, &dependencies, DeploymentOptions::ForceTargetApplicationShutdown)?;
+        operation.SetProgress(&AsyncOperationProgressHandler::new(move |_, update: Ref<DeploymentProgress>| {
+            report(SetupProgress {
+                step: SetupStep::Install,
+                progress: Some(f64::from(update.percentage) / 100.0),
+            });
+            Ok(())
+        }))?;
         operation.join()
     })
     .await?;
@@ -86,37 +130,30 @@ async fn download_and_install(folder: &Path, report: std::sync::Arc<Report>) -> 
     if error.is_err() { Err(AppError::from_hresult(error.0)) } else { Ok(()) }
 }
 
-fn watch(operation: &IAsyncOperationWithProgress<DeploymentResult, DeploymentProgress>, report: std::sync::Arc<Report>) -> Result<()> {
-    operation.SetProgress(&AsyncOperationProgressHandler::new(move |_, update: Ref<DeploymentProgress>| {
-        report(SetupProgress {
-            step: SetupStep::Install,
-            progress: Some(f64::from(update.percentage) / 100.0),
-        });
-        Ok(())
-    }))
-}
-
-async fn download(client: &reqwest::Client, name: &str, progress: impl Fn(f64)) -> std::result::Result<Vec<u8>, AppError> {
+async fn download(client: &reqwest::Client, name: &str, file: &Path, progress: impl Fn(f64)) -> std::result::Result<(), AppError> {
     let mut response = client
         .get(format!("{RELEASE}/{name}"))
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(offline)?;
-    let total = response.content_length();
-    let mut data = Vec::with_capacity(total.unwrap_or(0) as usize);
+    let total = response.content_length().filter(|total| *total > 0);
+    let mut file = File::create(file).map_err(AppError::unknown)?;
+    let (mut done, mut shown) = (0, 0);
     while let Some(chunk) = response.chunk().await.map_err(offline)? {
-        data.extend_from_slice(&chunk);
-        if let Some(total) = total {
-            progress(data.len() as f64 / total as f64);
+        file.write_all(&chunk).map_err(AppError::unknown)?;
+        done += chunk.len() as u64;
+        if let Some(percent) = total.map(|total| done * 100 / total).filter(|percent| *percent != shown) {
+            shown = percent;
+            progress(percent as f64 / 100.0);
         }
     }
-    Ok(data)
+    Ok(())
 }
 
 /// The packages for this processor from the archive with all of them.
-fn unpack(archive: &[u8], folder: &Path) -> std::result::Result<Vec<PathBuf>, AppError> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(archive)).map_err(AppError::unknown)?;
+fn unpack(archive: &Path, folder: &Path) -> std::result::Result<Vec<PathBuf>, AppError> {
+    let mut archive = zip::ZipArchive::new(File::open(archive).map_err(AppError::unknown)?).map_err(AppError::unknown)?;
     let mut files = Vec::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(AppError::unknown)?;
@@ -130,13 +167,42 @@ fn unpack(archive: &[u8], folder: &Path) -> std::result::Result<Vec<PathBuf>, Ap
             .is_some_and(|extension| extension.eq_ignore_ascii_case("appx") || extension.eq_ignore_ascii_case("msix"));
         if let (true, true, Some(name)) = (here, package, path.file_name()) {
             let file = folder.join(name);
-            let mut data = Vec::new();
-            entry.read_to_end(&mut data).map_err(AppError::unknown)?;
-            std::fs::write(&file, data).map_err(AppError::unknown)?;
+            std::io::copy(&mut entry, &mut File::create(&file).map_err(AppError::unknown)?).map_err(AppError::unknown)?;
             files.push(file);
         }
     }
     Ok(files)
+}
+
+/// Whether this user already has the runtime in this version or a newer one.
+fn present(path: &Path) -> bool {
+    let Some((name, wanted)) = path.file_stem().and_then(OsStr::to_str).and_then(name_and_version) else {
+        return false;
+    };
+    let found = || PackageManager::new()?.FindPackagesByUserSecurityIdNamePublisher(&HSTRING::new(), &HSTRING::from(name), &HSTRING::from(MICROSOFT));
+    let Ok(packages) = found() else { return false };
+    packages.into_iter().any(|package| {
+        package
+            .Id()
+            .and_then(|id| Ok(numbers(id.Version()?) >= wanted && id.Architecture()? == PROCESSOR))
+            .unwrap_or(false)
+    })
+}
+
+fn numbers(version: PackageVersion) -> [u16; 4] {
+    [version.Major, version.Minor, version.Build, version.Revision]
+}
+
+/// "Microsoft.VCLibs.140.00_14.0.33519.0_arm64"
+fn name_and_version(file: &str) -> Option<(&str, [u16; 4])> {
+    let mut parts = file.split('_');
+    let name = parts.next()?;
+    let mut numbers = parts.next()?.split('.').map(str::parse);
+    let mut version = [0; 4];
+    for number in &mut version {
+        *number = numbers.next()?.ok()?;
+    }
+    Some((name, version))
 }
 
 fn uri(path: &Path) -> Result<Uri> {
@@ -169,5 +235,19 @@ fn offline(error: reqwest::Error) -> AppError {
     AppError {
         code,
         detail: Some(error.without_url().to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_version_from_a_file_name() {
+        assert_eq!(
+            name_and_version("Microsoft.VCLibs.140.00.UWPDesktop_14.0.33728.0_arm64"),
+            Some(("Microsoft.VCLibs.140.00.UWPDesktop", [14, 0, 33728, 0]))
+        );
+        assert_eq!(name_and_version("readme"), None);
     }
 }

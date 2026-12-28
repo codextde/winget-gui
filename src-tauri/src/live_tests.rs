@@ -184,7 +184,16 @@ fn sets_up_a_missing_winget() {
         let steps = std::sync::Arc::new(Mutex::new(Vec::new()));
         let seen = steps.clone();
         let report = move |update: crate::model::SetupProgress| seen.lock().unwrap().push(format!("{:?}", update.step));
-        let result = timed("setup", || tauri::async_runtime::block_on(crate::setup::install(std::sync::Arc::new(report))));
+        let report = std::sync::Arc::new(report);
+        let result = timed("setup", || {
+            tauri::async_runtime::block_on(async {
+                if std::env::var_os("WINGET_GUI_DOWNLOAD").is_some() {
+                    crate::setup::download_latest(report).await
+                } else {
+                    crate::setup::install(report).await
+                }
+            })
+        });
         let mut steps = steps.lock().unwrap().clone();
         steps.dedup();
         println!("{steps:?} {result:?}");
