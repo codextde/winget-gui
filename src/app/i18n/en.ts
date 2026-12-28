@@ -161,6 +161,7 @@ export const en = {
   } as ByKind,
   wasCancelled: (name: string) => `${name}: cancelled`,
   allDone: (n: number) => `${count(n, 'task', 'tasks')} finished`,
+  allCancelled: 'Cancelled',
   someFailed: (failed: number, total: number) => `${failed} of ${total} tasks failed`,
 
   setupTitle: 'winget is missing on this PC',

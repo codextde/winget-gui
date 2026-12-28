@@ -5,7 +5,7 @@ import { canCancel, fraction } from '../core/row-state';
 import { I18n } from '../i18n/i18n';
 import { Icon } from '../shared/icon';
 import { JobRow } from './job-row';
-import { byRelevance, jobText, resultText } from './summary';
+import { byRelevance, jobText, resultMood, resultText } from './summary';
 
 const SUCCESS_TIME = 10_000;
 
@@ -37,9 +37,7 @@ export class ActivityBar {
     return job && canCancel(job) ? job : null;
   });
   protected readonly waiting = computed(() => this.jobs.unfinished().length - 1);
-  protected readonly failed = computed(() =>
-    this.jobs.list().some((job) => job.state === 'failed'),
-  );
+  protected readonly mood = computed(() => resultMood(this.jobs.list()));
   protected readonly reboot = computed(() => this.jobs.list().some((job) => job.reboot));
   protected readonly sorted = computed(() => [...this.jobs.list()].sort(byRelevance));
 
@@ -48,7 +46,7 @@ export class ActivityBar {
     () =>
       this.jobs.list().length > 0 &&
       !this.jobs.busy() &&
-      !this.failed() &&
+      this.mood() !== 'bad' &&
       !this.reboot() &&
       !this.navigation.activityOpen(),
   );

@@ -37,7 +37,7 @@ cargo test -- --ignored --nocapture --test-threads=1  # against the real winget,
 `brew install llvm nsis`, `cargo install cargo-xwin`, `rustup target add aarch64-pc-windows-msvc x86_64-pc-windows-msvc`, then
 
 ```sh
-PATH=/opt/homebrew/opt/llvm/bin:$PATH pnpm tauri build --runner cargo-xwin --target aarch64-pc-windows-msvc
+LC_ALL=en_US.UTF-8 PATH=/opt/homebrew/opt/llvm/bin:$PATH pnpm tauri build --runner cargo-xwin --target aarch64-pc-windows-msvc
 ```
 
 ## Release

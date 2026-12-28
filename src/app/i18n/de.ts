@@ -159,6 +159,7 @@ export const de: Dictionary = {
   },
   wasCancelled: (name) => `${name}: abgebrochen`,
   allDone: (n) => `${count(n, 'Aufgabe', 'Aufgaben')} fertig`,
+  allCancelled: 'Abgebrochen',
   someFailed: (failed, total) => `${failed} von ${total} Aufgaben fehlgeschlagen`,
 
   setupTitle: 'Auf diesem PC fehlt winget',

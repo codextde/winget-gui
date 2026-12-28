@@ -24,10 +24,10 @@
       </div>
     }
     <div class="flex h-11 items-center gap-2 px-6 text-[13px]">
-      @if (!current()) {
+      @if (!current() && mood(); as mood) {
         <app-icon
-          [name]="failed() ? 'warning' : 'done'"
-          [class]="failed() ? 'text-danger' : 'text-success'"
+          [name]="mood === 'bad' ? 'warning' : 'done'"
+          [class]="mood === 'bad' ? 'text-danger' : 'text-success'"
         />
       }
       <p class="min-w-0 truncate tabular-nums">

@@ -29,8 +29,15 @@ export function jobText(job: Job, t: Dictionary, region: string): string {
 /** The line in the bar once nothing runs any more. */
 export function resultText(jobs: readonly Job[], t: Dictionary, region: string): string {
   if (jobs.length === 1) return jobText(jobs[0], t, region);
-  const failed = jobs.filter((job) => job.state === 'failed').length;
-  return failed ? t.someFailed(failed, jobs.length) : t.allDone(jobs.length);
+  const count = (state: Job['state']) => jobs.filter((job) => job.state === state).length;
+  if (count('failed')) return t.someFailed(count('failed'), jobs.length);
+  return count('done') ? t.allDone(count('done')) : t.allCancelled;
+}
+
+/** Cancelled is neither good nor bad news. */
+export function resultMood(jobs: readonly Job[]): 'bad' | 'good' | null {
+  if (jobs.some((job) => job.state === 'failed')) return 'bad';
+  return jobs.some((job) => job.state === 'done') ? 'good' : null;
 }
 
 const RANK: Record<Job['state'], number> = {

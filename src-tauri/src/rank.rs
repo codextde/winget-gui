@@ -1,48 +1,47 @@
 //! winget returns matches in its own order, with "Firefox (ach)" to "Firefox (zu)" before other programs.
-//! The program somebody typed the name of belongs on top.
+//! The program somebody typed the name of belongs on top, editions in other languages at the end.
 
 use crate::model::SearchHit;
 
-pub fn rank(hits: &mut [SearchHit], query: &str) {
+/// `locale` is the user's language, e.g. "de-DE".
+pub fn rank(hits: &mut [SearchHit], query: &str, locale: &str) {
     let query = query.trim().to_lowercase();
-    hits.sort_by_cached_key(|hit| score(hit, &query));
+    let locale = locale.to_lowercase();
+    hits.sort_by_cached_key(|hit| score(hit, &query, &locale));
 }
 
-fn score(hit: &SearchHit, query: &str) -> (u8, u8) {
+fn score(hit: &SearchHit, query: &str, locale: &str) -> (bool, u8, u8) {
     let name = hit.name.to_lowercase();
     let id = hit.id.to_lowercase();
-    let mut parts = id.split('.');
-    let publisher = parts.next().unwrap_or_default();
-    let product = id.split_once('.').map_or(id.as_str(), |(_, product)| product);
+    // "Mozilla.Firefox.de": Mozilla Firefox (de)
+    let language = id
+        .rsplit_once('.')
+        .filter(|(_, last)| name.ends_with(&format!("({last})")) && is_language(last));
+    let own = language.is_some_and(|(_, language)| language == locale || locale.split('-').next() == Some(language));
+    let main = language.map_or(id.as_str(), |(main, _)| main);
+    let product = main.split_once('.').map_or(main, |(_, product)| product);
 
     let quality = if name == query || id == query || product == query {
         0
-    } else if words(&name).next().is_some_and(|word| word == query) || name.starts_with(&format!("{query} ")) {
+    } else if words(&name).next() == Some(query) || name.starts_with(&format!("{query} ")) {
         1
-    } else if words(&name).any(|word| word == query) || parts.any(|part| part == query) {
+    } else if words(&name).any(|word| word == query) || product.split('.').any(|part| part == query) {
         2
     } else if name.starts_with(query) || product.starts_with(query) {
         3
-    } else if publisher == query {
-        4
     } else if name.contains(query) || id.contains(query) {
-        5
+        4
     } else {
-        6
+        5
     };
-    (quality, variant(&name, &id))
+    const PREVIEWS: [&str; 9] = ["beta", "alpha", "dev", "nightly", "canary", "preview", "insiders", "insider", "eap"];
+    let preview = words(&name).chain(main.split(['.', '-'])).any(|word| PREVIEWS.contains(&word));
+    (language.is_some() && !own, quality, u8::from(preview) * 2 + u8::from(own))
 }
 
-/// Previews and translations go behind the main edition.
-fn variant(name: &str, id: &str) -> u8 {
-    const PREVIEWS: [&str; 9] = ["beta", "alpha", "dev", "nightly", "canary", "preview", "insiders", "insider", "eap"];
-    let preview = words(name).chain(id.split(['.', '-'])).any(|word| PREVIEWS.contains(&word));
-    // "Mozilla.Firefox.de": a language code after the product.
-    let mut parts = id.split('.').skip(2);
-    let translation = parts
-        .next()
-        .is_some_and(|part| matches!(part.split('-').next().map(str::len), Some(2 | 3)) && name.ends_with(&format!("({part})")));
-    u8::from(translation) * 2 + u8::from(preview)
+fn is_language(part: &str) -> bool {
+    let mut parts = part.split('-');
+    parts.next().is_some_and(|code| matches!(code.len(), 2 | 3)) && parts.all(|region| region.len() <= 4)
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
@@ -62,7 +61,7 @@ mod tests {
                 catalog: "winget".into(),
             })
             .collect();
-        rank(&mut hits, query);
+        rank(&mut hits, query, "de-AT");
         hits.into_iter().map(|hit| hit.id).collect()
     }
 
@@ -72,13 +71,17 @@ mod tests {
             "Firefox",
             &[
                 ("Mozilla.Firefox.ach", "Mozilla Firefox (ach)"),
-                ("Mozilla.Firefox.DeveloperEdition", "Firefox Developer Edition"),
+                ("Mozilla.Firefox.DeveloperEdition.pt-BR", "Firefox Developer Edition (pt-BR)"),
+                ("Mozilla.Firefox.DeveloperEdition", "Firefox Developer Edition (en-US)"),
                 ("Mozilla.Firefox.Beta", "Mozilla Firefox Beta (en-US)"),
+                ("Mozilla.Firefox.de", "Mozilla Firefox (de)"),
+                ("Mozilla.Firefox.ESR", "Mozilla Firefox ESR (en-US)"),
                 ("Mozilla.Firefox", "Mozilla Firefox (en-US)"),
             ],
         );
-        assert_eq!(found[0], "Mozilla.Firefox");
-        assert_eq!(found[3], "Mozilla.Firefox.ach");
+        assert_eq!(found[..2], ["Mozilla.Firefox", "Mozilla.Firefox.de"]);
+        assert_eq!(found[2..5], ["Mozilla.Firefox.DeveloperEdition", "Mozilla.Firefox.ESR", "Mozilla.Firefox.Beta"]);
+        assert!(found[5..].contains(&"Mozilla.Firefox.ach".to_string()));
     }
 
     #[test]

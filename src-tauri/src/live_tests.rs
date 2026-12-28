@@ -84,11 +84,11 @@ fn finds_programs_by_name() {
         ("vlc", "VideoLAN.VLC"),
         ("spotify", "Spotify.Spotify"),
     ] {
-        let found = timed(query, || winget.search(query)).unwrap();
+        let found = timed(query, || winget.search(query, "en-US")).unwrap();
         println!("  {:?}", found.hits.iter().take(6).map(|hit| &hit.id).collect::<Vec<_>>());
         assert_eq!(found.hits[0].id, first);
     }
-    let found = winget.search("zzz nothing is called this").unwrap();
+    let found = winget.search("zzz nothing is called this", "en-US").unwrap();
     assert!(found.hits.is_empty() && !found.truncated);
 }
 
@@ -96,7 +96,7 @@ fn finds_programs_by_name() {
 #[ignore = "needs winget"]
 fn knows_the_newest_versions() {
     let winget = connect();
-    let hits = winget.search("firefox").unwrap().hits;
+    let hits = winget.search("firefox", "en-US").unwrap().hits;
     let versions = timed("10 versions", || winget.latest_versions(&hits[..10])).unwrap();
     assert_eq!(versions.len(), 10);
     timed("again", || winget.latest_versions(&hits[..10])).unwrap();
@@ -206,6 +206,6 @@ fn sets_up_a_missing_winget() {
         let mut steps = steps.lock().unwrap().clone();
         steps.dedup();
         println!("{steps:?} {result:?}");
-        assert_eq!(connect().search("7zip").unwrap().hits[0].id, "7zip.7zip");
+        assert_eq!(connect().search("7zip", "en-US").unwrap().hits[0].id, "7zip.7zip");
     }
 }

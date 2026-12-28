@@ -151,7 +151,7 @@ async fn repair_winget(app: AppHandle) -> Answer<()> {
 
 #[tauri::command]
 async fn search(query: String) -> Answer<SearchResult> {
-    ask(move |winget| winget.search(&query)).await
+    ask(move |winget| winget.search(&query, &system::locale())).await
 }
 
 #[tauri::command]

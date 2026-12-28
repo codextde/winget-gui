@@ -13,7 +13,7 @@ import { CURATED, CURATED_CATALOG, editionId } from './curated';
     @for (group of groups(); track group.key) {
       <section [attr.aria-labelledby]="'group-' + group.key">
         <h2 class="mb-2" [id]="'group-' + group.key">{{ i18n.t().groups[group.key] }}</h2>
-        <ul class="list grid-cols-[repeat(auto-fill,minmax(380px,1fr))]">
+        <ul class="list grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
           @for (app of group.apps; track app.id) {
             <li appRow [app]="app">
               <ng-container subtitle>{{ app.text }}</ng-container>

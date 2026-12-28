@@ -130,7 +130,7 @@ impl Winget {
         })
     }
 
-    pub fn search(&self, query: &str) -> std::result::Result<SearchResult, AppError> {
+    pub fn search(&self, query: &str, locale: &str) -> std::result::Result<SearchResult, AppError> {
         let query = query.trim();
         let (mut hits, mut truncated, mut failure) = (Vec::new(), false, None);
         for source in self.sources()? {
@@ -163,7 +163,7 @@ impl Winget {
         if let Some(error) = failure.filter(|_| hits.is_empty()) {
             return Err(error);
         }
-        rank::rank(&mut hits, query);
+        rank::rank(&mut hits, query, locale);
         truncated |= hits.len() > SEARCH_SHOWN;
         hits.truncate(SEARCH_SHOWN);
         Ok(SearchResult { hits, truncated })
