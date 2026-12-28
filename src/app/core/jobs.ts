@@ -1,0 +1,129 @@
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { I18n } from '../i18n/i18n';
+import { AppRef, RowState, canCancel, isFinished, rowState } from './row-state';
+import { Backend, InstalledApp, Job, JobRequest } from './api';
+import { IgnoreList } from './ignore-list';
+import { AppWithUpdate, Library } from './library';
+import { Notices } from './notices';
+
+/** Installs, updates and removals: what runs, what waits, how it ended. */
+@Injectable({ providedIn: 'root' })
+export class Jobs {
+  private readonly backend = inject(Backend);
+  private readonly library = inject(Library);
+  private readonly ignoreList = inject(IgnoreList);
+  private readonly notices = inject(Notices);
+  private readonly i18n = inject(I18n);
+  private heard = false;
+  private readonly settling = signal<ReadonlySet<number>>(new Set());
+
+  readonly list = signal<Job[]>([]);
+  /** The app the user is asked about before it is removed. */
+  readonly removal = signal<InstalledApp | null>(null);
+
+  readonly unfinished = computed(() => this.list().filter((job) => !isFinished(job)));
+  readonly busy = computed(() => this.unfinished().length > 0);
+  readonly current = computed(
+    () => this.unfinished().find((job) => job.state !== 'queued') ?? this.unfinished().at(0),
+  );
+  readonly byApp = computed(() => new Map(this.list().map((job) => [job.id, job])));
+
+  constructor() {
+    this.backend.onJobs((jobs) => this.receive(jobs));
+  }
+
+  load(): void {
+    void this.notices.watch(this.loadOnce());
+  }
+
+  stateOf(id: string): RowState {
+    const job = this.byApp().get(id);
+    return rowState({
+      app: this.library.byId().get(id),
+      job,
+      settling: job !== undefined && this.settling().has(job.jobId),
+      ignored: this.ignoreList.ids().has(id),
+      known: this.library.known(),
+    });
+  }
+
+  install(app: AppRef, version?: string): void {
+    this.enqueue([request('install', app, version)]);
+  }
+
+  update(apps: readonly AppRef[], version?: string): void {
+    this.enqueue(apps.map((app) => request('upgrade', app, version)));
+  }
+
+  updateAll(apps: readonly AppWithUpdate[]): void {
+    this.update(apps.filter((app) => this.stateOf(app.id).kind !== 'busy'));
+  }
+
+  enqueue(requests: JobRequest[]): void {
+    void this.notices.watch(this.backend.enqueue(requests));
+  }
+
+  confirmRemoval(): void {
+    const app = this.removal();
+    this.removal.set(null);
+    if (app) this.enqueue([request('uninstall', app)]);
+  }
+
+  cancel(job: Job): void {
+    if (canCancel(job)) void this.notices.watch(this.backend.cancel(job.jobId));
+  }
+
+  retry(job: Job): void {
+    void this.notices.watch(this.backend.retry(job.jobId));
+  }
+
+  openLog(job: Job): void {
+    void this.notices.watch(this.backend.openLog(job.jobId));
+  }
+
+  clearFinished(): void {
+    void this.notices.watch(this.backend.clearFinished());
+  }
+
+  private async loadOnce(): Promise<void> {
+    const jobs = await this.backend.jobs();
+    if (!this.heard) this.list.set(jobs);
+  }
+
+  private receive(jobs: Job[]): void {
+    this.heard = true;
+    const running = new Set(this.unfinished().map((job) => job.jobId));
+    const known = new Set(this.list().map((job) => job.jobId));
+    const ended = jobs.filter(
+      (job) => isFinished(job) && (running.has(job.jobId) || !known.has(job.jobId)),
+    );
+    const changed = ended.filter((job) => job.state !== 'cancelled').map((job) => job.jobId);
+
+    if (changed.length) this.settling.update((ids) => new Set([...ids, ...changed]));
+    this.list.set(jobs);
+    ended.forEach((job) => this.announce(job));
+
+    if (changed.length) {
+      void this.library.load().then(() => {
+        this.settling.update((ids) => new Set([...ids].filter((id) => !changed.includes(id))));
+      });
+    }
+  }
+
+  private announce(job: Job): void {
+    const t = this.i18n.t();
+    if (job.state === 'done') {
+      this.notices.announcement.set(t.done[job.kind](job.name));
+    } else if (job.state === 'cancelled') {
+      this.notices.announcement.set(t.wasCancelled(job.name));
+    } else {
+      const reason = t.errors[job.error?.code ?? 'unknown'].title;
+      this.notices.announcement.set(`${t.failed[job.kind](job.name)}. ${reason}`);
+    }
+  }
+}
+
+function request(kind: JobRequest['kind'], app: AppRef, version?: string): JobRequest {
+  const { id, name, catalog } = app;
+  return { kind, id, name, catalog, version: version ?? null };
+}

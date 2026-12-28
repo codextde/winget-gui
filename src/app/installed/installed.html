@@ -1,0 +1,84 @@
+<div appListKeys class="flex h-full flex-col">
+  <header class="px-6 py-5">
+    <div class="page flex items-center gap-3">
+      <h1 class="flex-1 whitespace-nowrap">
+        {{ t().installed }}
+        @if (library.apps(); as apps) {
+          <span class="ml-1 text-sm font-normal text-muted">{{ t().appCount(apps.length) }}</span>
+        }
+        @if (library.loading() && library.apps()) {
+          <app-progress-ring class="ml-2 align-[-3px] text-muted" [value]="null" />
+        }
+      </h1>
+      <app-search-field
+        class="w-56 min-w-0"
+        [label]="t().filter"
+        [placeholder]="t().filterHint"
+        [(value)]="filter"
+      />
+      <app-list-menu (exportList)="exportList()" (importList)="importList()" />
+    </div>
+  </header>
+
+  <div class="min-h-0 flex-1 overflow-y-auto px-6 pb-6 scroller">
+    <div class="page flex flex-col gap-6">
+      @if (library.apps()) {
+        @for (section of sections().listed; track section.key) {
+          <section [attr.aria-labelledby]="'section-' + section.key">
+            <h2 class="mb-2" [id]="'section-' + section.key">
+              {{ section.title }}
+              <span class="ml-1 font-normal text-muted">{{ section.count }}</span>
+            </h2>
+            <app-installed-list [apps]="section.apps" />
+          </section>
+        }
+        @if (sections().system; as system) {
+          @if (system.length) {
+            <section>
+              <button
+                type="button"
+                class="btn btn-quiet -ml-2 px-2 text-sm"
+                [attr.aria-expanded]="showSystem()"
+                (click)="systemOpen.set(!systemOpen())"
+              >
+                <app-icon [name]="showSystem() ? 'down' : 'right'" />
+                {{ t().systemApps(system.length) }}
+              </button>
+              @if (showSystem()) {
+                <app-installed-list class="mt-2" [apps]="system" />
+              }
+            </section>
+          }
+        }
+        @if (empty()) {
+          @if (filter().trim(); as query) {
+            <app-empty-state icon="search" [heading]="t().noFilterMatch(query)">
+              {{ t().noFilterMatchHint }}
+              <button type="button" class="btn" (click)="searchInCatalog()">
+                {{ t().searchInCatalog }}
+              </button>
+            </app-empty-state>
+          } @else {
+            <app-empty-state icon="apps" [heading]="t().noApps">
+              {{ t().noAppsHint }}
+              <button type="button" class="btn" (click)="library.load()">{{ t().refresh }}</button>
+            </app-empty-state>
+          }
+        }
+      } @else if (library.error(); as error) {
+        <app-empty-state icon="warning" [heading]="t().loadFailed">
+          <app-error-text [error]="error" />
+          <button type="button" class="btn" [disabled]="library.loading()" (click)="library.load()">
+            {{ t().retry }}
+          </button>
+        </app-empty-state>
+      } @else {
+        <app-list-skeleton />
+      }
+    </div>
+  </div>
+</div>
+
+@if (preview(); as list) {
+  <app-import-dialog [preview]="list" (closed)="preview.set(null)" />
+}

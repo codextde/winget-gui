@@ -1,0 +1,74 @@
+@if (jobs.list().length) {
+  <section class="border-t border-line bg-card" [attr.aria-label]="t().activity">
+    @if (current(); as job) {
+      <div
+        class="progress rounded-none"
+        role="progressbar"
+        [attr.aria-label]="text()"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        [attr.aria-valuenow]="percent()"
+      >
+        @if (job.state !== 'queued') {
+          <div [class.indeterminate]="percent() === null" [style.width.%]="percent()"></div>
+        }
+      </div>
+    }
+    @if (navigation.activityOpen()) {
+      <div class="max-h-[40vh] overflow-y-auto border-b border-line py-2">
+        <ul>
+          @for (job of sorted(); track job.jobId) {
+            <li appJobRow [job]="job"></li>
+          }
+        </ul>
+      </div>
+    }
+    <div class="flex h-11 items-center gap-2 px-6 text-[13px]">
+      @if (!current()) {
+        <app-icon
+          [name]="failed() ? 'warning' : 'done'"
+          [class]="failed() ? 'text-danger' : 'text-success'"
+        />
+      }
+      <p class="min-w-0 truncate tabular-nums">
+        {{ navigation.activityOpen() && current() ? t().activity : text() }}
+      </p>
+      <p class="flex-1 truncate text-muted">
+        @if (current()) {
+          @if (waiting()) {
+            {{ t().moreWaiting(waiting()) }}
+          }
+        } @else if (reboot()) {
+          {{ t().restartNeeded }}
+        }
+      </p>
+      @if (!navigation.activityOpen() && cancellable(); as job) {
+        <button
+          type="button"
+          class="btn btn-quiet"
+          [attr.aria-label]="t().cancelNamed(job.name)"
+          (click)="jobs.cancel(job)"
+        >
+          {{ t().cancel }}
+        </button>
+      }
+      @if (
+        !jobs.busy() || (navigation.activityOpen() && jobs.unfinished().length < jobs.list().length)
+      ) {
+        <button type="button" class="btn btn-quiet" (click)="clear()">
+          {{ t().clearFinished }}
+        </button>
+      }
+      <button
+        type="button"
+        class="btn btn-quiet btn-icon"
+        [attr.aria-expanded]="navigation.activityOpen()"
+        [attr.aria-label]="navigation.activityOpen() ? t().hideActivity : t().showActivity"
+        [title]="navigation.activityOpen() ? t().hideActivity : t().showActivity"
+        (click)="navigation.activityOpen.set(!navigation.activityOpen())"
+      >
+        <app-icon [name]="navigation.activityOpen() ? 'down' : 'up'" />
+      </button>
+    </div>
+  </section>
+}
