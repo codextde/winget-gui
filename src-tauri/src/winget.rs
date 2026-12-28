@@ -2,19 +2,21 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::ERROR_CANCELLED;
 use windows::Win32::System::Com::{CLSCTX, CLSCTX_LOCAL_SERVER, CoCreateInstance};
+use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegOpenKeyExW};
 use windows::core::{GUID, HSTRING, IInspectable, Interface, Ref, Result};
 use windows_future::{AsyncOperationProgressHandler, AsyncStatus, IAsyncOperationWithProgress};
 
 use crate::classify::is_system;
-use crate::error::{AppError, ErrorCode, Outcome};
+use crate::error::{AppError, ErrorCode, Outcome, connection_lost};
 use crate::icons::IconSource;
 use crate::model::{Details, InstalledApp, JobKind, JobRequest, Scope, SearchHit, SearchResult};
-use crate::queue::{Control, Finished, Progress};
+use crate::queue::{Control, Finished, Progress, Wish};
 use crate::{list, rank};
 
 #[allow(non_snake_case, non_upper_case_globals, non_camel_case_types, dead_code, clippy::all)]
@@ -44,14 +46,31 @@ impl From<windows::core::Error> for AppError {
 }
 
 fn create<T: Interface>(class: &GUID) -> Result<T> {
-    // An app started as administrator only sees the per-user registration of winget with this flag.
-    const ALLOW_LOWER_TRUST_REGISTRATION: CLSCTX = CLSCTX(0x0400_0000);
-    unsafe {
-        CoCreateInstance::<_, IInspectable>(class, None, CLSCTX_LOCAL_SERVER)
-            .or_else(|_| CoCreateInstance(class, None, CLSCTX_LOCAL_SERVER | ALLOW_LOWER_TRUST_REGISTRATION))?
-            .cast()
-    }
+    let object = unsafe { CoCreateInstance::<_, IInspectable>(class, None, CLSCTX_LOCAL_SERVER) };
+    object
+        .or_else(|error| if planted(class) { Err(error) } else { create_as_administrator(class) })?
+        .cast()
 }
+
+/// winget is registered per user, and an app started as administrator only sees that with this flag.
+fn create_as_administrator(class: &GUID) -> Result<IInspectable> {
+    const ALLOW_LOWER_TRUST_REGISTRATION: CLSCTX = CLSCTX(0x0400_0000);
+    unsafe { CoCreateInstance(class, None, CLSCTX_LOCAL_SERVER | ALLOW_LOWER_TRUST_REGISTRATION) }
+}
+
+/// Any program of the user could register its own class under winget's id and get administrator rights through the flag
+/// above. The real winget is registered as a Windows package, never here.
+fn planted(class: &GUID) -> bool {
+    let key = HSTRING::from(format!(r"Software\Classes\CLSID\{{{class:?}}}"));
+    let mut handle = HKEY::default();
+    let found = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &key, None, KEY_READ, &mut handle) }.is_ok();
+    if found {
+        _ = unsafe { RegCloseKey(handle) };
+    }
+    found
+}
+
+type Answer<T> = std::result::Result<T, AppError>;
 
 struct Source {
     id: String,
@@ -107,30 +126,44 @@ impl Winget {
         Ok(sources)
     }
 
-    fn source(&self, name: &str) -> std::result::Result<Source, AppError> {
+    fn source(&self, name: &str) -> Answer<Source> {
         self.sources()?
             .into_iter()
             .find(|source| source.name == name)
             .ok_or(AppError::new(ErrorCode::NotFound))
     }
 
-    /// Installed apps combined with the sources. A source that is down must not hide what is installed.
-    fn combined(&self, sources: &[Source], behavior: CompositeSearchBehavior) -> std::result::Result<PackageCatalog, AppError> {
-        let with = |sources: &[Source]| -> std::result::Result<PackageCatalog, AppError> {
-            let options: CreateCompositePackageCatalogOptions = create(&COMPOSITE_OPTIONS)?;
-            for source in sources {
-                options.Catalogs()?.Append(&source.reference)?;
-            }
-            options.SetCompositeSearchBehavior(behavior)?;
-            open(&self.manager.CreateCompositePackageCatalog(&options)?)
-        };
-        with(sources).or_else(|error| match sources.iter().position(|source| source.name == COMMUNITY) {
-            Some(index) if sources.len() > 1 => with(&sources[index..=index]),
-            _ => Err(error),
-        })
+    fn combined(&self, sources: &[&Source], behavior: CompositeSearchBehavior) -> Answer<PackageCatalog> {
+        let options: CreateCompositePackageCatalogOptions = create(&COMPOSITE_OPTIONS)?;
+        for source in sources {
+            options.Catalogs()?.Append(&source.reference)?;
+        }
+        options.SetCompositeSearchBehavior(behavior)?;
+        open(&self.manager.CreateCompositePackageCatalog(&options)?)
     }
 
-    pub fn search(&self, query: &str, locale: &str) -> std::result::Result<SearchResult, AppError> {
+    /// What is installed, combined with the sources that can be reached: one that is down, or no internet at all, must
+    /// not hide the apps on this PC. The second value is false when a source is missing.
+    fn local(&self, sources: &[Source]) -> Answer<(PackageCatalog, bool)> {
+        if let Ok(catalog) = self.combined(&sources.iter().collect::<Vec<_>>(), CompositeSearchBehavior::LocalCatalogs) {
+            return Ok((catalog, true));
+        }
+        let reachable: Vec<_> = sources.iter().filter(|source| open(&source.reference).is_ok()).collect();
+        if let Some(catalog) = (!reachable.is_empty())
+            .then(|| self.combined(&reachable, CompositeSearchBehavior::LocalCatalogs))
+            .and_then(|catalog| catalog.ok())
+        {
+            return Ok((catalog, false));
+        }
+        Ok((self.only_local()?, false))
+    }
+
+    /// Windows' own list, without knowing which of the apps winget could update.
+    fn only_local(&self) -> Answer<PackageCatalog> {
+        open(&self.manager.GetLocalPackageCatalog(LocalPackageCatalog::InstalledPackages)?)
+    }
+
+    pub fn search(&self, query: &str, locale: &str) -> Answer<SearchResult> {
         let query = query.trim();
         let (mut hits, mut truncated, mut failure) = (Vec::new(), false, None);
         for source in self.sources()? {
@@ -169,7 +202,7 @@ impl Winget {
         Ok(SearchResult { hits, truncated })
     }
 
-    pub fn latest_versions(&self, hits: &[SearchHit]) -> std::result::Result<HashMap<String, String>, AppError> {
+    pub fn latest_versions(&self, hits: &[SearchHit]) -> Answer<HashMap<String, String>> {
         let mut versions = HashMap::new();
         for source in self.sources()? {
             let ids: Vec<_> = hits.iter().filter(|hit| hit.catalog == source.name).map(|hit| hit.id.as_str()).collect();
@@ -186,46 +219,68 @@ impl Winget {
         Ok(versions)
     }
 
-    pub fn installed(&self) -> std::result::Result<Vec<(InstalledApp, IconSource)>, AppError> {
+    /// The apps, and whether winget could look for all of their updates.
+    pub fn installed(&self) -> Answer<(Vec<(InstalledApp, IconSource)>, bool)> {
         let sources = self.sources()?;
-        let catalog = self.combined(&sources, CompositeSearchBehavior::LocalCatalogs)?;
-        let matches = find(&catalog, &create(&FIND_OPTIONS)?)?.Matches()?;
+        let (catalog, reached) = self.local(&sources)?;
+        let everything: FindPackagesOptions = create(&FIND_OPTIONS)?;
+        let (found, reached) = match find(&catalog, &everything) {
+            // Without internet winget can't match the apps with its catalog, unless it did so before.
+            Err(error) if error.code != ErrorCode::ConnectionLost => (find(&self.only_local()?, &everything)?, false),
+            found => (found?, reached),
+        };
+        let matches = found.Matches()?;
         let packages = (0..matches.Size()?)
             .map(|index| matches.GetAt(index)?.CatalogPackage())
             .collect::<Result<Vec<_>>>()?;
-        let apps = parallel(&packages, |package| installed_app(package, &sources).ok());
-        Ok(apps.into_iter().flatten().collect())
+        let complete = AtomicBool::new(reached);
+        let mut apps = Vec::with_capacity(packages.len());
+        for app in parallel(&packages, |package| installed_app(package, &sources, &complete)) {
+            match app {
+                Ok(app) => apps.push(app),
+                // Half a list would look like uninstalled apps.
+                Err(error) if connection_lost(error.code().0) => return Err(error.into()),
+                Err(_) => complete.store(false, Ordering::Relaxed),
+            }
+        }
+        Ok((apps, complete.into_inner()))
     }
 
     /// The catalog winget downloaded may be some hours old; this fetches the newest one.
-    pub fn refresh(&self) -> std::result::Result<(), AppError> {
+    pub fn refresh(&self) -> Answer<()> {
         for source in self.sources()? {
             // Not every version of winget can do this. Then it updates the catalog by itself when it is connected.
-            if let Ok(operation) = source.reference.RefreshPackageCatalogAsync() {
-                let result = wait(&operation, Duration::from_secs(60), || {})?;
-                let error = result.ExtendedErrorCode()?;
-                if source.name == COMMUNITY && error.is_err() {
-                    return Err(AppError::from_hresult(error.0));
-                }
+            let Ok(operation) = source.reference.RefreshPackageCatalogAsync() else {
+                continue;
+            };
+            let refreshed = wait(&operation, Duration::from_secs(60), || false).and_then(|result| result.ExtendedErrorCode()?.ok());
+            if source.name == COMMUNITY {
+                refreshed?;
             }
         }
         Ok(())
     }
 
     /// The package as winget sees it on this PC: what is installed, and what the source offers.
-    fn package(&self, id: &str, catalog: Option<&str>) -> std::result::Result<CatalogPackage, AppError> {
-        let (sources, behavior) = match catalog {
-            Some(name) => (vec![self.source(name)?], CompositeSearchBehavior::RemotePackagesFromAllCatalogs),
-            None => (self.sources()?, CompositeSearchBehavior::LocalCatalogs),
+    fn package(&self, id: &str, catalog: Option<&str>) -> Answer<CatalogPackage> {
+        let package = match catalog {
+            Some(name) => by_id(
+                &self.combined(&[&self.source(name)?], CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
+                id,
+            )?,
+            None => self.installed_package(id)?,
         };
-        by_id(&self.combined(&sources, behavior)?, id)?.ok_or(AppError::new(ErrorCode::NotFound))
+        package.ok_or(AppError::new(ErrorCode::NotFound))
     }
 
-    fn installed_package(&self, id: &str) -> std::result::Result<Option<CatalogPackage>, AppError> {
-        by_id(&self.combined(&self.sources()?, CompositeSearchBehavior::LocalCatalogs)?, id)
+    fn installed_package(&self, id: &str) -> Answer<Option<CatalogPackage>> {
+        match by_id(&self.local(&self.sources()?)?.0, id) {
+            Err(error) if error.code != ErrorCode::ConnectionLost => by_id(&self.only_local()?, id),
+            found => found,
+        }
     }
 
-    pub fn details(&self, id: &str, catalog: Option<&str>, locale: &str) -> std::result::Result<Details, AppError> {
+    pub fn details(&self, id: &str, catalog: Option<&str>, locale: &str) -> Answer<Details> {
         let package = self.package(id, catalog)?;
         let installed = package.InstalledVersion().ok();
         let mut details = Details {
@@ -283,19 +338,20 @@ impl Winget {
         Ok(details)
     }
 
-    fn execute(&self, request: &JobRequest, control: &Control, log: &HSTRING) -> std::result::Result<Outcome, AppError> {
-        let progress: Arc<Mutex<Option<Progress>>> = Arc::default();
-        let report = || {
-            if let Some(progress) = progress.lock().ok().and_then(|mut progress| progress.take()) {
-                control.report(progress);
-            }
+    /// `before` gets the version that was installed until now.
+    fn execute(&self, request: &JobRequest, control: &Control, log: &HSTRING, before: &mut Option<String>) -> Answer<Outcome> {
+        let package = match request.kind {
+            JobKind::Install => self.package(&request.id, Some(request.catalog.as_deref().unwrap_or(COMMUNITY)))?,
+            _ => self.package(&request.id, None)?,
         };
+        *before = package.InstalledVersion().ok().and_then(|installed| text(installed.Version()));
+
         if request.kind == JobKind::Uninstall {
-            let package = self.installed_package(&request.id)?.ok_or(AppError::new(ErrorCode::NotFound))?;
             let options: UninstallOptions = create(&UNINSTALL_OPTIONS)?;
             options.SetPackageUninstallMode(PackageUninstallMode::Silent)?;
             options.SetLogOutputPath(log)?;
-            let result = wait(&self.manager.UninstallPackageAsync(&package, &options)?, Duration::MAX, || {})?;
+            let operation = self.manager.UninstallPackageAsync(&package, &options)?;
+            let result = wait(&operation, Duration::MAX, || control.wish() == Wish::StopWaiting)?;
             let ok = result.Status()? == UninstallResultStatus::Ok;
             return Ok(Outcome::of(
                 ok,
@@ -305,10 +361,6 @@ impl Winget {
             ));
         }
 
-        let package = match request.kind {
-            JobKind::Upgrade => self.installed_package(&request.id)?.ok_or(AppError::new(ErrorCode::NotFound))?,
-            _ => self.package(&request.id, Some(request.catalog.as_deref().unwrap_or(COMMUNITY)))?,
-        };
         let options: InstallOptions = create(&INSTALL_OPTIONS)?;
         options.SetPackageInstallMode(PackageInstallMode::Silent)?;
         options.SetAcceptPackageAgreements(true)?;
@@ -326,19 +378,25 @@ impl Winget {
             }
             _ => self.manager.InstallPackageAsync(&package, &options)?,
         };
-        let latest = progress.clone();
+        let latest: Arc<Mutex<Option<Progress>>> = Arc::default();
+        let news = latest.clone();
         operation.SetProgress(&AsyncOperationProgressHandler::new(move |_, update: Ref<InstallProgress>| {
             if let Ok(mut latest) = latest.lock() {
                 *latest = Some(install_progress(&update));
             }
             Ok(())
         }))?;
-        let mut cancelled = false;
+        let mut working = false;
         let result = wait(&operation, Duration::MAX, || {
-            report();
-            if control.cancelled() && !cancelled {
-                cancelled = true;
-                _ = operation.Cancel();
+            if let Some(progress) = news.lock().ok().and_then(|mut news| news.take()) {
+                working = progress.working;
+                control.report(progress);
+            }
+            match control.wish() {
+                Wish::GoOn => false,
+                // winget would only stop looking while the installer goes on, and "cancelled" would be wrong.
+                Wish::Cancel => !working,
+                Wish::StopWaiting => true,
             }
         })?;
         let ok = result.Status()? == InstallResultStatus::Ok;
@@ -351,8 +409,8 @@ impl Winget {
     }
 
     /// `winget export` for the apps a person would call apps.
-    pub fn export(&self) -> std::result::Result<list::AppList, AppError> {
-        let apps = self.installed()?;
+    pub fn export(&self) -> Answer<list::AppList> {
+        let (apps, _) = self.installed()?;
         let mut sources = Vec::new();
         for source in self.sources()? {
             let mut ids: Vec<_> = apps
@@ -382,14 +440,13 @@ impl Winget {
         sources.retain(|source| !source.packages.is_empty());
         Ok(list::AppList {
             schema: list::SCHEMA.into(),
-            creation_date: String::new(),
             sources,
-            win_get_version: self.version().unwrap_or_default(),
+            win_get_version: self.version(),
         })
     }
 
     /// Which of these ids exist, with their proper spelling and name.
-    pub fn look_up(&self, ids: &[(String, String)]) -> std::result::Result<Vec<Option<SearchHit>>, AppError> {
+    pub fn look_up(&self, ids: &[(String, String)]) -> Answer<Vec<Option<SearchHit>>> {
         let sources = self.sources()?;
         let mut catalogs = HashMap::new();
         for source in &sources {
@@ -410,44 +467,67 @@ impl Winget {
 
 /// Runs one job and tells how it ended.
 pub fn run(request: &JobRequest, control: &Control, log: PathBuf) -> Finished {
-    let attempt = || Winget::connect()?.execute(request, control, &HSTRING::from(log.as_path()));
-    let outcome = attempt().unwrap_or_else(|error| match &error.detail {
+    let mut before = None;
+    let mut attempt = || Winget::connect()?.execute(request, control, &HSTRING::from(log.as_path()), &mut before);
+    let result = attempt();
+    let outcome = match result {
+        _ if control.wish() == Wish::StopWaiting => Outcome::Failed(AppError::new(ErrorCode::StoppedWaiting)),
+        Ok(Outcome::Done { reboot }) => {
+            // winget is done as soon as the process it started is. Uninstallers often leave a copy of themselves to do
+            // the work, and winget's own list needs a moment too.
+            let limit = if request.kind == JobKind::Uninstall { 30 } else { 10 };
+            let arrived = arrived(request, before.as_deref(), Duration::from_secs(limit));
+            if request.kind == JobKind::Uninstall && !arrived && !reboot {
+                Outcome::Failed(AppError::new(ErrorCode::StillInstalled))
+            } else {
+                Outcome::Done { reboot }
+            }
+        }
+        Ok(outcome) => outcome,
         // The refused administrator prompt and our own cancel arrive as an error of the call.
-        Some(detail) if detail == "0x800704C7" => Outcome::Cancelled,
-        _ if error.code == ErrorCode::ConnectionLost => after_lost_connection(request, error),
-        _ => Outcome::Failed(error),
-    });
+        Err(error) if error.detail.as_deref() == Some("0x800704C7") => Outcome::Cancelled,
+        // winget stops in the middle of a job when it updates itself, and the job goes on.
+        Err(error) if error.code == ErrorCode::ConnectionLost => {
+            if arrived(request, before.as_deref(), Duration::from_secs(60)) {
+                Outcome::Done { reboot: false }
+            } else {
+                Outcome::Failed(error)
+            }
+        }
+        Err(error) => Outcome::Failed(error),
+    };
     Finished {
         outcome,
         log: log.exists().then_some(log),
     }
 }
 
-/// winget stops in the middle of a job when it updates itself. The job went on, so look at what became of it.
-fn after_lost_connection(request: &JobRequest, error: AppError) -> Outcome {
+/// Waits until the list of installed apps shows what the job was for.
+fn arrived(request: &JobRequest, before: Option<&str>, limit: Duration) -> bool {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(60) {
-        std::thread::sleep(Duration::from_secs(3));
-        let Ok(found) = Winget::connect()
+    loop {
+        let found = Winget::connect()
             .map_err(AppError::from)
-            .and_then(|winget| winget.installed_package(&request.id))
-        else {
-            continue;
-        };
-        let done = match (request.kind, found) {
-            (JobKind::Uninstall, found) => found.is_none(),
-            (JobKind::Install, found) => found.is_some(),
-            (JobKind::Upgrade, Some(package)) => !package.IsUpdateAvailable().unwrap_or(true),
-            (JobKind::Upgrade, None) => false,
-        };
-        if done {
-            return Outcome::Done { reboot: false };
+            .and_then(|winget| winget.installed_package(&request.id));
+        let there = found.map(|package| {
+            let version = package.map(|package| package.InstalledVersion().ok().and_then(|installed| text(installed.Version())));
+            match (request.kind, version) {
+                (JobKind::Uninstall, version) => version.is_none(),
+                (_, None) => false,
+                (_, Some(version)) => before.is_none() || version.as_deref() != before || version == request.version,
+            }
+        });
+        if there.unwrap_or(false) {
+            return true;
         }
+        if start.elapsed() > limit {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(500));
     }
-    Outcome::Failed(error)
 }
 
-fn open(reference: &PackageCatalogReference) -> std::result::Result<PackageCatalog, AppError> {
+fn open(reference: &PackageCatalogReference) -> Answer<PackageCatalog> {
     let result = reference.Connect()?;
     match result.Status()? {
         ConnectResultStatus::Ok => Ok(result.PackageCatalog()?),
@@ -459,7 +539,7 @@ fn open(reference: &PackageCatalogReference) -> std::result::Result<PackageCatal
     }
 }
 
-fn find(catalog: &PackageCatalog, options: &FindPackagesOptions) -> std::result::Result<FindPackagesResult, AppError> {
+fn find(catalog: &PackageCatalog, options: &FindPackagesOptions) -> Answer<FindPackagesResult> {
     let found = catalog.FindPackages(options)?;
     match found.Status()? {
         FindPackagesResultStatus::Ok => Ok(found),
@@ -478,7 +558,7 @@ fn filter(field: PackageMatchField, option: PackageFieldMatchOption, value: &str
     Ok(filter)
 }
 
-fn by_id(catalog: &PackageCatalog, id: &str) -> std::result::Result<Option<CatalogPackage>, AppError> {
+fn by_id(catalog: &PackageCatalog, id: &str) -> Answer<Option<CatalogPackage>> {
     let options: FindPackagesOptions = create(&FIND_OPTIONS)?;
     options
         .Selectors()?
@@ -496,33 +576,53 @@ fn versions(package: &CatalogPackage) -> Result<Vec<PackageVersionId>> {
     (0..versions.Size()?).map(|index| versions.GetAt(index)).collect()
 }
 
-fn installed_app(package: &CatalogPackage, sources: &[Source]) -> Result<(InstalledApp, IconSource)> {
+fn installed_app(package: &CatalogPackage, sources: &[Source], complete: &AtomicBool) -> Result<(InstalledApp, IconSource)> {
     let installed = package.InstalledVersion()?;
     let id = package.Id()?.to_string();
-    let available = package.AvailableVersions()?;
-    let catalog = if available.Size()? > 0 {
-        text(available.GetAt(0)?.PackageCatalogId())
+    let version = known(installed.Version());
+    // winget downloads a small file per app for these two. The app stays in the list when that fails.
+    let catalog = or_incomplete(
+        package.AvailableVersions().and_then(|versions| {
+            if versions.Size()? > 0 {
+                versions.GetAt(0)?.PackageCatalogId()
+            } else {
+                Ok(HSTRING::new())
+            }
+        }),
+        complete,
+    )?;
+    let newer = or_incomplete(package.IsUpdateAvailable(), complete)?.unwrap_or(false);
+    // An app that doesn't tell its version would be offered the same update again and again.
+    let update = if newer && version.is_some() {
+        or_incomplete(package.DefaultInstallVersion().and_then(|newest| newest.Version()), complete)?
     } else {
         None
     };
-    let update = package
-        .IsUpdateAvailable()?
-        .then(|| package.DefaultInstallVersion().ok().and_then(|version| text(version.Version())))
-        .flatten();
     let icon = IconSource::new(strings(installed.PackageFamilyNames()), strings(installed.ProductCodes()));
     let app = InstalledApp {
         system: is_system(&id),
         name: package.Name()?.to_string(),
         publisher: publisher(&installed),
-        version: known(installed.Version()),
-        update,
+        version,
+        update: update.map(|version| version.to_string()),
         catalog: catalog
-            .and_then(|id| sources.iter().find(|source| source.id == id))
+            .and_then(|id| sources.iter().find(|source| id == source.id.as_str()))
             .map(|source| source.name.clone()),
         scope: scope(&installed),
         id,
     };
     Ok((app, icon))
+}
+
+fn or_incomplete<T>(result: Result<T>, complete: &AtomicBool) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if connection_lost(error.code().0) => Err(error),
+        Err(_) => {
+            complete.store(false, Ordering::Relaxed);
+            Ok(None)
+        }
+    }
 }
 
 fn publisher(installed: &PackageVersionInfo) -> Option<String> {
@@ -607,20 +707,41 @@ fn parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec
     results.into_iter().map(|(_, result)| result).collect()
 }
 
-/// Waits for winget and calls `tick` ten times a second.
-fn wait<T, P>(operation: &IAsyncOperationWithProgress<T, P>, limit: Duration, mut tick: impl FnMut()) -> Result<T>
+/// Waits for winget and asks `stop` ten times a second whether to give up.
+fn wait<T, P>(operation: &IAsyncOperationWithProgress<T, P>, limit: Duration, mut stop: impl FnMut() -> bool) -> Result<T>
 where
     T: windows::core::RuntimeType + 'static,
     P: windows::core::RuntimeType + 'static,
 {
     let start = Instant::now();
     while operation.Status()? == AsyncStatus::Started {
-        if start.elapsed() > limit {
-            _ = operation.Cancel();
-            break;
-        }
         std::thread::sleep(Duration::from_millis(100));
-        tick();
+        if stop() || start.elapsed() > limit {
+            _ = operation.Cancel();
+            return Err(ERROR_CANCELLED.to_hresult().into());
+        }
     }
     operation.GetResults()
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::System::Registry::{RegCreateKeyW, RegDeleteKeyW};
+
+    use super::*;
+
+    #[test]
+    fn notices_a_class_somebody_planted() {
+        const TEST: GUID = GUID::from_u128(0x5E1F7E57_0000_4000_8000_00000000C0DE);
+        let key = HSTRING::from(r"Software\Classes\CLSID\{5E1F7E57-0000-4000-8000-00000000C0DE}");
+        assert!(!planted(&TEST) && !planted(&PACKAGE_MANAGER));
+        let mut handle = HKEY::default();
+        unsafe { RegCreateKeyW(HKEY_CURRENT_USER, &key, &mut handle) }.ok().unwrap();
+        let noticed = planted(&TEST);
+        unsafe {
+            _ = RegCloseKey(handle);
+            _ = RegDeleteKeyW(HKEY_CURRENT_USER, &key);
+        }
+        assert!(noticed);
+    }
 }

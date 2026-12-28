@@ -58,6 +58,13 @@ pub struct InstalledApp {
     pub system: bool,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct Installed {
+    pub apps: Vec<InstalledApp>,
+    /// False when winget could not look for every update, for example without internet.
+    pub complete: bool,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Details {

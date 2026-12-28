@@ -23,6 +23,8 @@ pub enum ErrorCode {
     InstallerFailed,
     WingetMissing,
     ConnectionLost,
+    StillInstalled,
+    StoppedWaiting,
     Unknown,
 }
 

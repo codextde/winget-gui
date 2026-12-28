@@ -88,6 +88,13 @@ async fn download_and_install(folder: &Path, report: Arc<Report>) -> std::result
     })
     .await?;
 
+    if !from_microsoft(&bundle) {
+        return Err(AppError {
+            code: ErrorCode::HashMismatch,
+            detail: Some("not published by Microsoft".into()),
+        });
+    }
+
     // The runtimes it needs are 100 MB more, already on almost every PC and often in use, so only when Windows misses them.
     match add(bundle.clone(), Vec::new(), report.clone()).await {
         Err(error) if error.detail.as_deref() == Some(MISSING_DEPENDENCY) => {}
@@ -106,7 +113,15 @@ async fn download_and_install(folder: &Path, report: Arc<Report>) -> std::result
     add(bundle, missing, report).await
 }
 
-/// Windows checks Microsoft's signature on every package itself.
+/// Windows only installs a package signed by the publisher it names, so it is enough to look at the name.
+fn from_microsoft(bundle: &Path) -> bool {
+    let manifest = || {
+        let mut archive = zip::ZipArchive::new(File::open(bundle).ok()?).ok()?;
+        std::io::read_to_string(archive.by_name("AppxMetadata/AppxBundleManifest.xml").ok()?).ok()
+    };
+    manifest().is_some_and(|manifest| manifest.contains(&format!("Publisher=\"{MICROSOFT}\"")))
+}
+
 async fn add(package: PathBuf, dependencies: Vec<PathBuf>, report: Arc<Report>) -> std::result::Result<(), AppError> {
     report(SetupProgress {
         step: SetupStep::Install,

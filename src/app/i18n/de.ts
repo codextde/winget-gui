@@ -44,6 +44,7 @@ export const de: Dictionary = {
   updateNamed: (name) => `${name} aktualisieren`,
   uninstallNamed: (name) => `${name} deinstallieren`,
   retryNamed: (name) => `Nochmal versuchen: ${name}`,
+  stopWaiting: 'Nicht mehr warten',
   cancelNamed: (name) => `Abbrechen: ${name}`,
   versionUnknown: 'Version unbekannt',
   unknownShort: 'unbekannt',
@@ -93,6 +94,9 @@ export const de: Dictionary = {
   showAgainNamed: (name) => `Updates für ${name} wieder anzeigen`,
   upToDate: 'Alles ist aktuell',
   upToDateHint: 'Neue Versionen erscheinen hier, sobald winget sie kennt.',
+  checkIncomplete: 'Einige Updates konnten nicht geprüft werden',
+  checkIncompleteHint:
+    'winget hat nicht vollständig geantwortet. Prüf deine Verbindung und versuch es nochmal.',
 
   details: 'Details',
   closeDetails: 'Details schließen',
@@ -132,6 +136,8 @@ export const de: Dictionary = {
   isWaiting: (name) => `${name} wartet`,
   cancelled: 'Abgebrochen',
   restartNeeded: 'Starte Windows neu, um es abzuschließen.',
+  takesLong:
+    'Das dauert schon eine Weile. Vielleicht wartet das Installationsprogramm in seinem eigenen Fenster auf dich.',
   moreWaiting: (n) => (n === 1 ? '1 weitere wartet' : `${n} weitere warten`),
   downloading: (name) => `${name} wird geladen`,
   downloadingShort: 'Wird geladen …',
@@ -257,6 +263,15 @@ export const de: Dictionary = {
     connection_lost: {
       title: 'Die Verbindung zu winget ist abgebrochen',
       advice: 'Versuch es nochmal. Hilft das nicht, starte Winget GUI neu.',
+    },
+    still_installed: {
+      title: 'Die App ist noch auf diesem PC',
+      advice:
+        'Ihr Deinstallationsprogramm wurde geschlossen oder ist noch offen. Schließ es dort ab oder versuch es nochmal.',
+    },
+    stopped_waiting: {
+      title: 'Du wartest nicht mehr auf das Installationsprogramm',
+      advice: 'Vielleicht läuft es noch. Beende es, bevor du es nochmal versuchst.',
     },
     unknown: {
       title: 'Etwas Unerwartetes ist schiefgegangen',

@@ -5,7 +5,7 @@ import {
   Backend,
   Details,
   ImportPreview,
-  InstalledApp,
+  Installed,
   Job,
   JobRequest,
   SearchHit,
@@ -29,7 +29,7 @@ export class TauriBackend extends Backend {
 
   search = (query: string) => call<SearchResult>('search', { query });
   latestVersions = (hits: SearchHit[]) => call<Record<string, string>>('latest_versions', { hits });
-  installed = () => call<InstalledApp[]>('installed');
+  installed = () => call<Installed>('installed');
   refreshCatalog = () => call<void>('refresh_catalog');
   details = (id: string, catalog: string | null) => call<Details>('details', { id, catalog });
   icons = (ids: string[]) => call<Record<string, string>>('icons', { ids });

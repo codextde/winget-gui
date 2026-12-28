@@ -36,6 +36,10 @@ export class ActivityBar {
     const job = this.current();
     return job && canCancel(job) ? job : null;
   });
+  protected readonly hanging = computed(() => {
+    const job = this.current();
+    return job && this.jobs.hanging() === job.jobId ? job : null;
+  });
   protected readonly waiting = computed(() => this.jobs.unfinished().length - 1);
   protected readonly mood = computed(() => resultMood(this.jobs.list()));
   protected readonly reboot = computed(() => this.jobs.list().some((job) => job.reboot));

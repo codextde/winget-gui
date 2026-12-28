@@ -1,6 +1,7 @@
 ; Versions up to 0.1.7 came as an MSI for all users under another name. Two apps side by side would only confuse.
 !macro NSIS_HOOK_PREINSTALL
   IfSilent old_done
+  StrCmp $UpdateMode 1 old_done
   SetRegView 64
   StrCpy $R0 0
   old_next:

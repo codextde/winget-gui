@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_call:
+    inputs:
+      live:
+        description: Also install and remove real packages with winget
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -20,7 +25,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -44,8 +49,9 @@ jobs:
         working-directory: src-tauri
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
+          toolchain: stable
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
@@ -55,5 +61,10 @@ jobs:
       - run: mkdir -p ../dist && touch ../dist/index.html
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # winget is there but not registered for the runner's user, just like on a fresh Windows.
+      - name: Set up winget
+        if: inputs.live != false
+        run: cargo test sets_up -- --ignored --nocapture
       - name: Tests against the real winget
-        run: cargo test -- --ignored --nocapture --test-threads=1
+        if: inputs.live != false
+        run: cargo test -- --ignored --nocapture --test-threads=1 --skip sets_up

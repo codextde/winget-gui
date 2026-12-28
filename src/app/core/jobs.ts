@@ -6,6 +6,9 @@ import { IgnoreList } from './ignore-list';
 import { AppWithUpdate, Library } from './library';
 import { Notices } from './notices';
 
+/** After this long an installer probably waits for something nobody sees. */
+const PATIENCE = 3 * 60_000;
+
 /** Installs, updates and removals: what runs, what waits, how it ended. */
 @Injectable({ providedIn: 'root' })
 export class Jobs {
@@ -16,10 +19,14 @@ export class Jobs {
   private readonly i18n = inject(I18n);
   private heard = false;
   private readonly settling = signal<ReadonlySet<number>>(new Set());
+  private patience: { jobId: number; timer: ReturnType<typeof setTimeout> } | undefined;
 
   readonly list = signal<Job[]>([]);
   /** The app the user is asked about before it is removed. */
   readonly removal = signal<InstalledApp | null>(null);
+
+  /** The job whose installer has been running suspiciously long. */
+  readonly hanging = signal<number | null>(null);
 
   readonly unfinished = computed(() => this.list().filter((job) => !isFinished(job)));
   readonly busy = computed(() => this.unfinished().length > 0);
@@ -70,7 +77,8 @@ export class Jobs {
   }
 
   cancel(job: Job): void {
-    if (canCancel(job)) void this.notices.watch(this.backend.cancel(job.jobId));
+    if (!canCancel(job) && this.hanging() !== job.jobId) return;
+    void this.notices.watch(this.backend.cancel(job.jobId));
   }
 
   retry(job: Job): void {
@@ -87,20 +95,31 @@ export class Jobs {
 
   private async loadOnce(): Promise<void> {
     const jobs = await this.backend.jobs();
-    if (!this.heard) this.list.set(jobs);
+    if (this.heard) return;
+    this.list.set(jobs);
+    this.watch(jobs.find((job) => job.state === 'working'));
   }
 
   private receive(jobs: Job[]): void {
     this.heard = true;
     const running = new Set(this.unfinished().map((job) => job.jobId));
+    const waiting = new Set(
+      this.list()
+        .filter((job) => job.state === 'queued')
+        .map((job) => job.jobId),
+    );
     const known = new Set(this.list().map((job) => job.jobId));
     const ended = jobs.filter(
       (job) => isFinished(job) && (running.has(job.jobId) || !known.has(job.jobId)),
     );
-    const changed = ended.filter((job) => job.state !== 'cancelled').map((job) => job.jobId);
+    // Even a cancelled job may have removed the old version before it asked for administrator rights.
+    const changed = ended
+      .filter((job) => job.state !== 'cancelled' || !waiting.has(job.jobId))
+      .map((job) => job.jobId);
 
     if (changed.length) this.settling.update((ids) => new Set([...ids, ...changed]));
     this.list.set(jobs);
+    this.watch(jobs.find((job) => job.state === 'working'));
     ended.forEach((job) => this.announce(job));
 
     if (changed.length) {
@@ -108,6 +127,16 @@ export class Jobs {
         this.settling.update((ids) => new Set([...ids].filter((id) => !changed.includes(id))));
       });
     }
+  }
+
+  private watch(job: Job | undefined): void {
+    if (job?.jobId === this.patience?.jobId) return;
+    clearTimeout(this.patience?.timer);
+    this.hanging.set(null);
+    this.patience = job && {
+      jobId: job.jobId,
+      timer: setTimeout(() => this.hanging.set(job.jobId), PATIENCE),
+    };
   }
 
   private announce(job: Job): void {

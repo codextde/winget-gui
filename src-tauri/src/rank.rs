@@ -41,7 +41,7 @@ fn score(hit: &SearchHit, query: &str, locale: &str) -> (bool, u8, u8) {
 
 fn is_language(part: &str) -> bool {
     let mut parts = part.split('-');
-    parts.next().is_some_and(|code| matches!(code.len(), 2 | 3)) && parts.all(|region| region.len() <= 4)
+    parts.next().is_some_and(|code| matches!(code.len(), 2 | 3)) && parts.all(|region| region.len() <= 8)
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {

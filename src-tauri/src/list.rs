@@ -9,11 +9,10 @@ pub const SCHEMA: &str = "https://aka.ms/winget-packages.schema.2.0.json";
 pub struct AppList {
     #[serde(rename = "$schema", default)]
     pub schema: String,
-    #[serde(default)]
-    pub creation_date: String,
     pub sources: Vec<Source>,
-    #[serde(default)]
-    pub win_get_version: String,
+    /// winget refuses a file with an empty version, but not one without.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub win_get_version: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -79,7 +78,6 @@ mod tests {
     fn writes_the_keys_winget_expects() {
         let list = AppList {
             schema: SCHEMA.into(),
-            creation_date: "2026-12-28T22:10:00Z".into(),
             sources: vec![Source {
                 packages: vec![Package {
                     package_identifier: "7zip.7zip".into(),
@@ -89,13 +87,13 @@ mod tests {
                     ..Default::default()
                 },
             }],
-            win_get_version: "1.30.320".into(),
+            win_get_version: None,
         };
         let json = serde_json::to_value(&list).unwrap();
         assert_eq!(json["$schema"], SCHEMA);
         assert_eq!(json["Sources"][0]["Packages"][0]["PackageIdentifier"], "7zip.7zip");
         assert_eq!(json["Sources"][0]["SourceDetails"]["Type"], "");
-        assert_eq!(json["WinGetVersion"], "1.30.320");
+        assert!(json.get("WinGetVersion").is_none() && json.get("CreationDate").is_none());
     }
 
     #[test]

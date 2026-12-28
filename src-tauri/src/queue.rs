@@ -2,7 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -18,15 +18,30 @@ pub struct Progress {
     pub bytes: Option<(u64, u64)>,
 }
 
+/// What the user wants from the running job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Wish {
+    GoOn,
+    /// Asked for while it was downloading. Once the installer runs, it is too late.
+    Cancel,
+    /// The installer hangs: leave it alone and go on with the next job.
+    StopWaiting,
+}
+
 /// What a running job reports to and hears from the queue.
 pub struct Control<'a> {
-    cancelled: &'a AtomicBool,
+    wish: &'a AtomicU8,
     report: &'a dyn Fn(Progress),
 }
 
 impl Control<'_> {
-    pub fn cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Relaxed)
+    pub fn wish(&self) -> Wish {
+        match self.wish.load(Ordering::Relaxed) {
+            wish if wish == Wish::Cancel as u8 => Wish::Cancel,
+            wish if wish == Wish::StopWaiting as u8 => Wish::StopWaiting,
+            _ => Wish::GoOn,
+        }
     }
 
     pub fn report(&self, progress: Progress) {
@@ -46,7 +61,7 @@ pub type Changed = dyn Fn(&[Job]) + Send + Sync;
 struct State {
     jobs: Vec<Job>,
     last_id: u32,
-    cancel: Arc<AtomicBool>,
+    wish: Arc<AtomicU8>,
     last_report: Option<Instant>,
 }
 
@@ -102,7 +117,7 @@ impl Queue {
         self.0.wake.notify_all();
     }
 
-    /// Takes back a waiting job or stops a download. An installer that already runs can't be stopped safely.
+    /// Takes back a waiting job, stops a download, or stops waiting for an installer that hangs.
     pub fn cancel(&self, job_id: u32) {
         let mut state = self.lock();
         let Some(job) = state.jobs.iter_mut().find(|job| job.job_id == job_id) else {
@@ -110,7 +125,8 @@ impl Queue {
         };
         match job.state {
             JobState::Queued => job.state = JobState::Cancelled,
-            JobState::Downloading => return state.cancel.store(true, Ordering::Relaxed),
+            JobState::Downloading => return state.wish.store(Wish::Cancel as u8, Ordering::Relaxed),
+            JobState::Working => return state.wish.store(Wish::StopWaiting as u8, Ordering::Relaxed),
             _ => return,
         }
         self.publish(state);
@@ -136,12 +152,9 @@ impl Queue {
 
     fn work(&self, run: &Run) {
         loop {
-            let (job_id, request, cancel) = self.next();
+            let (job_id, request, wish) = self.next();
             let report = |progress| self.report(job_id, progress);
-            let control = Control {
-                cancelled: &cancel,
-                report: &report,
-            };
+            let control = Control { wish: &wish, report: &report };
             let finished = catch_unwind(AssertUnwindSafe(|| run(&request, &control))).unwrap_or_else(|_| Finished {
                 outcome: Outcome::Failed(AppError::unknown("internal error")),
                 log: None,
@@ -150,20 +163,20 @@ impl Queue {
         }
     }
 
-    fn next(&self) -> (u32, JobRequest, Arc<AtomicBool>) {
+    fn next(&self) -> (u32, JobRequest, Arc<AtomicU8>) {
         let mut state = self.lock();
         loop {
             if let Some(index) = state.jobs.iter().position(|job| job.state == JobState::Queued) {
-                state.cancel = Arc::default();
+                state.wish = Arc::default();
                 state.last_report = None;
-                let cancel = state.cancel.clone();
+                let wish = state.wish.clone();
                 let job = &mut state.jobs[index];
                 job.state = if job.request.kind == crate::model::JobKind::Uninstall {
                     JobState::Working
                 } else {
                     JobState::Downloading
                 };
-                let next = (job.job_id, job.request.clone(), cancel);
+                let next = (job.job_id, job.request.clone(), wish);
                 self.publish(state);
                 return next;
             }
@@ -279,7 +292,7 @@ mod tests {
         let gate = Mutex::new(gate);
         let run = move |_: &JobRequest, control: &Control| {
             loop {
-                if control.cancelled() {
+                if control.wish() == Wish::Cancel {
                     return Finished {
                         outcome: Outcome::Cancelled,
                         log: None,
@@ -334,24 +347,27 @@ mod tests {
     }
 
     #[test]
-    fn a_running_installer_is_left_alone() {
-        let (open, gate) = mpsc::channel::<()>();
-        let gate = Mutex::new(gate);
-        let run = move |_: &JobRequest, control: &Control| {
+    fn a_hanging_installer_can_be_left_alone() {
+        let run = |_: &JobRequest, control: &Control| {
             control.report(Progress {
                 working: true,
                 ..Progress::default()
             });
-            gate.lock().unwrap().recv().unwrap();
-            assert!(!control.cancelled());
-            done()
+            while control.wish() != Wish::StopWaiting {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Finished {
+                outcome: Outcome::Failed(AppError::new(ErrorCode::StoppedWaiting)),
+                log: None,
+            }
         };
         let queue = Queue::start(Box::new(run), Box::new(|_| {}));
-        queue.enqueue(vec![request("a")]);
+        queue.enqueue(vec![request("a"), request("b")]);
         let jobs = wait(&queue, |jobs| jobs[0].state == JobState::Working);
         queue.cancel(jobs[0].job_id);
-        open.send(()).unwrap();
-        wait(&queue, |jobs| jobs[0].state == JobState::Done);
+        let jobs = wait(&queue, |jobs| jobs[1].state == JobState::Working);
+        assert_eq!(jobs[0].state, JobState::Failed);
+        queue.cancel(jobs[1].job_id);
     }
 
     #[test]

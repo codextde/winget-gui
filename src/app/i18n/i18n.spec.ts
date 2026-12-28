@@ -21,6 +21,8 @@ const ERROR_CODES: Record<ErrorCode, true> = {
   installer_failed: true,
   winget_missing: true,
   connection_lost: true,
+  still_installed: true,
+  stopped_waiting: true,
   unknown: true,
 };
 

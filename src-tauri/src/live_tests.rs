@@ -106,7 +106,8 @@ fn knows_the_newest_versions() {
 #[ignore = "needs winget"]
 fn lists_installed_apps_with_icons() {
     let winget = connect();
-    let apps = timed("installed", || winget.installed()).unwrap();
+    let (apps, complete) = timed("installed", || winget.installed()).unwrap();
+    println!("complete {complete}");
     timed("again", || winget.installed()).unwrap();
     assert!(!apps.is_empty());
     for (app, icon) in &apps {
@@ -136,7 +137,7 @@ fn describes_programs() {
         );
         assert!(details.description.is_some() && details.latest.is_some());
     }
-    let own = winget.installed().unwrap().into_iter().find(|(app, _)| app.catalog.is_none()).unwrap().0;
+    let own = winget.installed().unwrap().0.into_iter().find(|(app, _)| app.catalog.is_none()).unwrap().0;
     let details = timed(&own.id, || winget.details(&own.id, None, "en-US")).unwrap();
     assert_eq!(details.installed, own.version);
     assert_eq!(winget.details("Nobody.Nothing", Some("winget"), "en-US").unwrap_err().code, ErrorCode::NotFound);
@@ -152,7 +153,7 @@ fn installs_updates_and_removes() {
     assert_eq!(installed.state, JobState::Done);
     assert!(states.contains(&JobState::Working));
 
-    let find = || winget.installed().unwrap().into_iter().map(|(app, _)| app).find(|app| app.id == JQ);
+    let find = || winget.installed().unwrap().0.into_iter().map(|(app, _)| app).find(|app| app.id == JQ);
     let app = find().expect("jq is listed");
     assert_eq!((app.version.as_ref(), app.update.as_ref()), (Some(&versions[1]), Some(&versions[0])));
     assert!(winget.export().unwrap().ids().contains(&(JQ.into(), "winget".into())));

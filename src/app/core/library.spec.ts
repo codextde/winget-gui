@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Backend, InstalledApp, Job } from './api';
+import { Backend, Installed, InstalledApp, Job } from './api';
 import { IgnoreList } from './ignore-list';
 import { Jobs } from './jobs';
 import { Library } from './library';
@@ -32,9 +32,14 @@ const job = (state: Job['state']): Job => ({
 });
 
 class FakeBackend {
-  readonly answers: ((apps: InstalledApp[]) => void)[] = [];
+  readonly answers: ((apps: InstalledApp[], complete?: boolean) => void)[] = [];
   emit: (jobs: Job[]) => void = () => undefined;
-  installed = () => new Promise<InstalledApp[]>((answer) => this.answers.push(answer));
+  readonly cancelled: number[] = [];
+  installed = () =>
+    new Promise<Installed>((answer) =>
+      this.answers.push((apps, complete = true) => answer({ apps, complete })),
+    );
+  cancel = async (jobId: number) => void this.cancelled.push(jobId);
   icons = async () => ({});
   jobs = async (): Promise<Job[]> => [];
   onJobs = (handler: (jobs: Job[]) => void) => (this.emit = handler);
@@ -100,11 +105,40 @@ describe('Library and Jobs', () => {
     expect(jobs.stateOf('New.App').kind).toBe('installed');
   });
 
-  it('does not read anything again after a cancelled job', () => {
+  it('reads again after a job cancelled on the way, but not after one that only waited', () => {
     const jobs = TestBed.inject(Jobs);
-    backend.emit([job('downloading')]);
+    backend.emit([job('queued')]);
     backend.emit([job('cancelled')]);
     expect(backend.answers).toHaveLength(0);
     expect(jobs.busy()).toBe(false);
+
+    backend.emit([{ ...job('downloading'), jobId: 2 }]);
+    backend.emit([{ ...job('cancelled'), jobId: 2 }]);
+    expect(backend.answers).toHaveLength(1);
+  });
+
+  it('knows when winget could not look for every update', async () => {
+    const library = TestBed.inject(Library);
+    const loading = library.load();
+    backend.answers[0]([app('A')], false);
+    await loading;
+    expect(library.complete()).toBe(false);
+  });
+
+  it('lets go of a running installer only once it takes suspiciously long', () => {
+    vi.useFakeTimers();
+    const jobs = TestBed.inject(Jobs);
+    backend.emit([job('working')]);
+    jobs.cancel(job('working'));
+    expect(backend.cancelled).toEqual([]);
+
+    vi.advanceTimersByTime(3 * 60_000);
+    expect(jobs.hanging()).toBe(1);
+    jobs.cancel(job('working'));
+    expect(backend.cancelled).toEqual([1]);
+
+    backend.emit([job('failed')]);
+    expect(jobs.hanging()).toBeNull();
+    vi.useRealTimers();
   });
 });

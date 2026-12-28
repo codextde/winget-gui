@@ -4,6 +4,7 @@ import {
   Backend,
   Details,
   ImportPreview,
+  Installed,
   InstalledApp,
   Job,
   JobRequest,
@@ -29,8 +30,8 @@ const lines = (text: string) =>
 
 /**
  * Plays winget inside a normal browser. The address picks the situation: `?state=missing|blocked`,
- * `?lang=de`, `?updates=none`, `?fail=installed`, `?slow`, `?release` (a newer Winget GUI),
- * `?accent=c42b1c`; `dispatchEvent(new Event('demo-close'))` plays the closing window.
+ * `?lang=de`, `?updates=none`, `?fail=installed`, `?incomplete` (winget couldn't look for all updates), `?slow`,
+ * `?hang` (an installer that never ends), `?release` (a newer Winget GUI), `?accent=c42b1c`; `dispatchEvent(new Event('demo-close'))` plays the closing window.
  */
 export class DemoBackend extends Backend {
   private readonly catalog = lines(CATALOG).map(([id, name, version]) => ({ id, name, version }));
@@ -57,7 +58,7 @@ export class DemoBackend extends Backend {
     }));
     for (const app of this.apps) {
       const latest = this.latest(app.id);
-      if (!latest || latest === app.version) continue;
+      if (!latest || !app.version || latest === app.version) continue;
       if (options.get('updates') === 'none') app.version = latest;
       else app.update = latest;
     }
@@ -102,12 +103,15 @@ export class DemoBackend extends Backend {
     return Object.fromEntries(hits.map(({ id }) => [id, this.latest(id) ?? '1.0.0']));
   }
 
-  async installed(): Promise<InstalledApp[]> {
+  async installed(): Promise<Installed> {
     await this.wait(450);
     if (this.options.get('fail') === 'installed') {
       throw { code: 'connection_lost', detail: '0x800706BA' } satisfies AppError;
     }
-    return this.apps.map((app) => ({ ...app }));
+    return {
+      apps: this.apps.map((app) => ({ ...app })),
+      complete: !this.options.has('incomplete'),
+    };
   }
 
   refreshCatalog = () => this.wait(1400);
@@ -194,6 +198,8 @@ export class DemoBackend extends Backend {
     const job = this.queue.find((entry) => entry.jobId === jobId);
     if (job?.state === 'queued' || job?.state === 'downloading') {
       this.change(jobId, { state: 'cancelled', progress: null, bytesDone: null, bytesTotal: null });
+    } else if (job?.state === 'working') {
+      this.change(jobId, { state: 'failed', error: { code: 'stopped_waiting', detail: null } });
     }
   }
 
@@ -278,7 +284,9 @@ export class DemoBackend extends Backend {
       return;
     }
     this.change(jobId, { ...over, state: 'working' });
+    while (this.options.has('hang') && this.stateOf(jobId) === 'working') await this.wait(200);
     await this.wait(1800);
+    if (this.stateOf(jobId) !== 'working') return;
 
     const app = this.apps.find((entry) => entry.id === id);
     if (kind === 'uninstall') {

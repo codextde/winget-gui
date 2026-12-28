@@ -47,6 +47,7 @@ LC_ALL=en_US.UTF-8 PATH=/opt/homebrew/opt/llvm/bin:$PATH pnpm tauri build --runn
 3. `git tag v1.0.1 && git push origin v1.0.1`
 
 The release workflow tests, builds and signs both installers and publishes them with the feed the installed apps update
-from. It needs these repository secrets: `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` for the
-updates, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `WINDOWS_SIGNING_ENDPOINT`,
-`WINDOWS_SIGNING_ACCOUNT` and `WINDOWS_SIGNING_PROFILE` for the Windows signature (Azure Artifact Signing).
+from. The secrets live in the `release` environment, which only `v*` tags may use: `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` for the updates, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`,
+`WINDOWS_SIGNING_ENDPOINT`, `WINDOWS_SIGNING_ACCOUNT` and `WINDOWS_SIGNING_PROFILE` for the Windows signature (Azure
+Artifact Signing).

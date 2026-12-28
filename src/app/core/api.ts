@@ -32,13 +32,19 @@ export interface InstalledApp {
   name: string;
   publisher: string | null;
   version: string | null;
-  /** Newer version winget can install, else null. */
+  /** Newer version winget can install, else null. Also null while the installed version is unknown. */
   update: string | null;
   /** Source winget can maintain it from; null for apps winget only knows from Windows' own list. */
   catalog: string | null;
   scope: Scope | null;
   /** Runtimes, codecs and frameworks other apps rely on. */
   system: boolean;
+}
+
+export interface Installed {
+  apps: InstalledApp[];
+  /** False when winget couldn't look for every update, for example without internet. */
+  complete: boolean;
 }
 
 export interface Details {
@@ -97,6 +103,8 @@ export type ErrorCode =
   | 'installer_failed'
   | 'winget_missing'
   | 'connection_lost'
+  | 'still_installed'
+  | 'stopped_waiting'
   | 'unknown';
 
 export interface AppError {
@@ -147,7 +155,7 @@ export abstract class Backend {
   abstract search(query: string): Promise<SearchResult>;
   /** Newest version per id. Slow (winget loads it online): ask for the rows in view, in small batches. */
   abstract latestVersions(hits: SearchHit[]): Promise<Record<string, string>>;
-  abstract installed(): Promise<InstalledApp[]>;
+  abstract installed(): Promise<Installed>;
   /** Fetches the newest catalog, then resolves; follow up with `installed()`. */
   abstract refreshCatalog(): Promise<void>;
   abstract details(id: string, catalog: string | null): Promise<Details>;
@@ -157,6 +165,10 @@ export abstract class Backend {
   abstract jobs(): Promise<Job[]>;
   /** One job runs at a time, the rest waits. A package that is already waiting or running is not added twice. */
   abstract enqueue(requests: JobRequest[]): Promise<void>;
+  /**
+   * Takes back a waiting job or stops a download. A running installer can't be stopped safely: for `working` jobs the
+   * queue only stops waiting and goes on, the job ends as failed with `stopped_waiting`.
+   */
   abstract cancel(jobId: number): Promise<void>;
   abstract retry(jobId: number): Promise<void>;
   abstract clearFinished(): Promise<void>;

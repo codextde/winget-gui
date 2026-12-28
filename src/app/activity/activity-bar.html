@@ -52,6 +52,16 @@
           {{ t().cancel }}
         </button>
       }
+      @if (!navigation.activityOpen() && hanging(); as job) {
+        <button
+          type="button"
+          class="btn btn-quiet"
+          [title]="t().takesLong"
+          (click)="jobs.cancel(job)"
+        >
+          {{ t().stopWaiting }}
+        </button>
+      }
       @if (
         !jobs.busy() || (navigation.activityOpen() && jobs.unfinished().length < jobs.list().length)
       ) {

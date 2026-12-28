@@ -45,6 +45,7 @@ export const en = {
   updateNamed: (name: string) => `Update ${name}`,
   uninstallNamed: (name: string) => `Uninstall ${name}`,
   retryNamed: (name: string) => `Try again: ${name}`,
+  stopWaiting: 'Stop waiting',
   cancelNamed: (name: string) => `Cancel: ${name}`,
   versionUnknown: 'Version unknown',
   unknownShort: 'unknown',
@@ -96,6 +97,8 @@ export const en = {
   showAgainNamed: (name: string) => `Show updates for ${name} again`,
   upToDate: 'Everything is up to date',
   upToDateHint: 'New versions show up here as soon as winget knows them.',
+  checkIncomplete: 'Some updates couldn’t be checked',
+  checkIncompleteHint: 'winget didn’t answer completely. Check your connection, then try again.',
 
   details: 'Details',
   closeDetails: 'Close details',
@@ -134,6 +137,7 @@ export const en = {
   isWaiting: (name: string) => `${name} is waiting`,
   cancelled: 'Cancelled',
   restartNeeded: 'Restart Windows to finish.',
+  takesLong: 'This is taking a while. The installer may be waiting for you in its own window.',
   moreWaiting: (n: number) => `${n} more waiting`,
   downloading: (name: string) => `Downloading ${name}`,
   downloadingShort: 'Downloading…',
@@ -257,6 +261,14 @@ export const en = {
     connection_lost: {
       title: 'The connection to winget broke off',
       advice: 'Try again. If that doesn’t help, restart Winget GUI.',
+    },
+    still_installed: {
+      title: 'The app is still on this PC',
+      advice: 'Its uninstaller was closed or is still open. Finish it there, or try again.',
+    },
+    stopped_waiting: {
+      title: 'You stopped waiting for the installer',
+      advice: 'It may still be running. Finish or close it before you try again.',
     },
     unknown: {
       title: 'Something unexpected went wrong',

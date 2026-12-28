@@ -40,6 +40,9 @@ const TONES: Partial<Record<Job['state'], string>> = {
       @if (job().state === 'failed') {
         <app-error-text class="mt-0.5" [error]="job().error ?? { code: 'unknown', detail: null }" />
       }
+      @if (hanging()) {
+        <p class="text-muted">{{ t().takesLong }}</p>
+      }
       @if (job().reboot) {
         <p class="text-muted">{{ t().restartNeeded }}</p>
       }
@@ -68,6 +71,10 @@ const TONES: Partial<Record<Job['state'], string>> = {
       >
         {{ t().cancel }}
       </button>
+    } @else if (hanging()) {
+      <button type="button" class="btn" (click)="jobs.cancel(job())">
+        {{ t().stopWaiting }}
+      </button>
     }
   `,
 })
@@ -82,6 +89,7 @@ export class JobRow {
   protected readonly value = computed(() => fraction(this.job()));
   protected readonly text = computed(() => jobText(this.job(), this.t(), this.i18n.region()));
   protected readonly cancellable = computed(() => canCancel(this.job()));
+  protected readonly hanging = computed(() => this.jobs.hanging() === this.job().jobId);
   protected readonly retryable = computed(
     () =>
       this.job().state === 'cancelled' ||

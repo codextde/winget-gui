@@ -31,6 +31,12 @@
     <div class="page flex flex-col gap-6">
       @if (library.apps()) {
         @if (library.updates().length) {
+          @if (!library.complete()) {
+            <p class="flex items-center gap-2 text-[13px] text-muted">
+              <app-icon name="warning" [size]="14" />
+              {{ t().checkIncomplete }}
+            </p>
+          }
           <ul class="list" [attr.aria-label]="t().updatesAvailable">
             @for (app of library.updates(); track app.id) {
               <li appRow [app]="app" [version]="app.version" [newer]="app.update">
@@ -52,6 +58,10 @@
               </li>
             }
           </ul>
+        } @else if (!library.complete()) {
+          <app-empty-state icon="warning" [heading]="t().checkIncomplete">
+            {{ t().checkIncompleteHint }}
+          </app-empty-state>
         } @else {
           <app-empty-state icon="done" [heading]="t().upToDate">
             {{ t().upToDateHint }}

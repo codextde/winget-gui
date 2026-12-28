@@ -87,6 +87,9 @@ fn read(root: HKEY, key: &str, value: &str, view: REG_ROUTINE_FLAGS) -> Option<S
 
 fn from_location(location: &str) -> Option<Vec<u8>> {
     let (path, index) = split(location);
+    if !on_a_drive(path) {
+        return None;
+    }
     let mut icon = HICON::default();
     let path = HSTRING::from(path);
     unsafe { SHDefExtractIconW(PCWSTR(path.as_ptr()), index, 0, Some(&mut icon), None, SIZE) }
@@ -98,6 +101,11 @@ fn from_location(location: &str) -> Option<Vec<u8>> {
     let png = unsafe { pixels(icon) }.and_then(|(width, height, rgba)| encode(width, height, &rgba));
     unsafe { _ = DestroyIcon(icon) };
     png
+}
+
+/// A path to a server would sign the user in to whatever machine it names, and a dead one would hold up all other icons.
+fn on_a_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
 }
 
 fn split(location: &str) -> (&str, i32) {
@@ -197,6 +205,14 @@ mod tests {
         assert_eq!(split(r#""C:\A, B\app.exe",3"#), (r"C:\A, B\app.exe", 3));
         assert_eq!(split(r"C:\app.exe,-101"), (r"C:\app.exe", -101));
         assert_eq!(split(r"C:\A, B\app.ico"), (r"C:\A, B\app.ico", 0));
+    }
+
+    #[test]
+    fn never_asks_a_server_for_an_icon() {
+        assert!(on_a_drive(r"C:\Program Files\App\app.exe"));
+        for path in [r"\\server\share\a.ico", "//server/share/a.ico", r"\\?\UNC\server\a.ico", "app.exe", ""] {
+            assert!(!on_a_drive(path), "{path}");
+        }
     }
 
     #[test]

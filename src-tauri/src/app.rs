@@ -13,7 +13,7 @@ use windows::Win32::System::Com::CoIncrementMTAUsage;
 
 use crate::error::{AppError, ErrorCode};
 use crate::icons::IconSource;
-use crate::model::{AppUpdate, Details, ImportPreview, InstalledApp, Job, JobKind, JobRequest, SearchHit, SearchResult, Status, WingetState};
+use crate::model::{AppUpdate, Details, ImportPreview, Installed, Job, JobKind, JobRequest, SearchHit, SearchResult, Status, WingetState};
 use crate::queue::Queue;
 use crate::winget::{self, Winget};
 use crate::{list, setup, system};
@@ -160,8 +160,8 @@ async fn latest_versions(hits: Vec<SearchHit>) -> Answer<HashMap<String, String>
 }
 
 #[tauri::command]
-async fn installed(icons: State<'_, Icons>) -> Answer<Vec<InstalledApp>> {
-    let found = ask(|winget| winget.installed()).await?;
+async fn installed(icons: State<'_, Icons>) -> Answer<Installed> {
+    let (found, complete) = ask(|winget| winget.installed()).await?;
     let mut sources = HashMap::new();
     let mut apps = Vec::new();
     for (app, icon) in found {
@@ -169,7 +169,7 @@ async fn installed(icons: State<'_, Icons>) -> Answer<Vec<InstalledApp>> {
         apps.push(app);
     }
     *icons.0.lock().map_err(AppError::unknown)? = sources;
-    Ok(apps)
+    Ok(Installed { apps, complete })
 }
 
 #[tauri::command]
@@ -249,7 +249,7 @@ async fn import_list(window: WebviewWindow) -> Answer<Option<ImportPreview>> {
         let list = list::read(&text).map_err(AppError::unknown)?;
 
         let winget = Winget::connect()?;
-        let installed: Vec<_> = winget.installed()?.into_iter().map(|(app, _)| app.id.to_lowercase()).collect();
+        let installed: Vec<_> = winget.installed()?.0.into_iter().map(|(app, _)| app.id.to_lowercase()).collect();
         let ids = list.ids();
         let (here, wanted): (Vec<_>, Vec<_>) = ids.into_iter().partition(|(id, _)| installed.contains(&id.to_lowercase()));
         let (mut missing, mut unknown) = (Vec::new(), Vec::new());
@@ -295,12 +295,20 @@ async fn check_app_update(app: AppHandle) -> Answer<Option<AppUpdate>> {
 
 #[tauri::command]
 async fn install_app_update(app: AppHandle) -> Answer<()> {
-    if app.state::<Queue>().busy() {
-        return Err(AppError::new(ErrorCode::OtherInstallRunning));
-    }
+    let idle = || {
+        if app.state::<Queue>().busy() {
+            Err(AppError::new(ErrorCode::OtherInstallRunning))
+        } else {
+            Ok(())
+        }
+    };
+    idle()?;
     let update = app.updater().map_err(AppError::unknown)?.check().await.map_err(AppError::unknown)?;
     let Some(update) = update else { return Ok(()) };
-    update.download_and_install(|_, _| {}, || {}).await.map_err(AppError::unknown)?;
+    let installer = update.download(|_, _| {}, || {}).await.map_err(AppError::unknown)?;
+    // The installer ends this app, and somebody may have started a job during the download.
+    idle()?;
+    update.install(installer).map_err(AppError::unknown)?;
     app.restart()
 }
 

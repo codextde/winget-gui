@@ -21,6 +21,8 @@ export class Library {
 
   readonly apps = signal<InstalledApp[] | null>(null);
   readonly error = signal<AppError | null>(null);
+  /** False when there may be more updates than `updates` knows. */
+  readonly complete = signal(true);
   readonly loading = signal(false);
   readonly checking = signal(false);
   readonly checkedAt = signal<Date | null>(null);
@@ -54,9 +56,10 @@ export class Library {
   private async fetch(run: number): Promise<void> {
     this.loading.set(true);
     try {
-      const apps = await this.backend.installed();
+      const { apps, complete } = await this.backend.installed();
       if (run !== this.run) return this.latest;
       this.apps.set(apps.sort((a, b) => byName.compare(a.name, b.name)));
+      this.complete.set(complete);
       this.error.set(null);
       void this.loadIcons(apps);
     } catch (reason) {
