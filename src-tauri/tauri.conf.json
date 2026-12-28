@@ -31,13 +31,22 @@
         "img-src": "'self' data:",
         "connect-src": "ipc: http://ipc.localhost"
       },
-      "dangerousDisableAssetCspModification": ["style-src"]
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
     "publisher": "Codext GmbH",
     "copyright": "Copyright 2021-2026 Codext GmbH",
     "category": "Utility",
@@ -48,19 +57,31 @@
       "vendor/Microsoft.Management.Deployment.winmd": "Microsoft.Management.Deployment.winmd"
     },
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["English", "German"],
-        "displayLanguageSelector": false
+        "languages": [
+          "English",
+          "German"
+        ],
+        "displayLanguageSelector": false,
+        "installerHooks": "installer.nsh"
       }
-    }
+    },
+    "createUpdaterArtifacts": true
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
-      "endpoints": ["https://github.com/codextde/winget-gui/releases/latest/download/latest.json"],
-      "windows": { "installMode": "passive" }
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI1MjlCMDMyM0YxOUY0MDMKUldRRDlCay9NckFwSmNjYStzV2xHcXptWmIvRm9nejJzL1lLT0xoRzVYc1NDYmRCa0NZVFFjUzQK",
+      "endpoints": [
+        "https://github.com/codextde/winget-gui/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

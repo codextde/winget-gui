@@ -13,8 +13,17 @@ use crate::winget::{self, Winget};
 
 const JQ: &str = "jqlang.jq";
 
-fn connect() -> Winget {
+fn prepare() {
     unsafe { _ = CoIncrementMTAUsage() };
+    // Windows looks for this file next to the program that calls winget (vendor/README.md).
+    let file = std::env::current_exe().unwrap().with_file_name("Microsoft.Management.Deployment.winmd");
+    if !file.exists() {
+        std::fs::write(file, include_bytes!("../vendor/Microsoft.Management.Deployment.winmd")).unwrap();
+    }
+}
+
+fn connect() -> Winget {
+    prepare();
     Winget::connect().expect("winget answers")
 }
 
@@ -176,7 +185,7 @@ fn looks_up_the_ids_of_a_list() {
 #[test]
 #[ignore = "installs winget"]
 fn sets_up_a_missing_winget() {
-    unsafe { _ = CoIncrementMTAUsage() };
+    prepare();
     let before = Winget::connect().map(|winget| winget.version()).map_err(crate::error::AppError::from);
     println!("before: {before:?}");
     if let Err(error) = before {
