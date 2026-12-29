@@ -126,7 +126,9 @@ export class Jobs {
     );
     // Even a cancelled job may have removed the old version before it asked for administrator rights.
     const changed = ended.some((job) => job.state !== 'cancelled' || !waiting.has(job.jobId));
-    const done = ended.filter((job) => job.state === 'done').map((job) => job.jobId);
+    const done = ended
+      .filter((job) => job.state === 'done' && !job.unchanged)
+      .map((job) => job.jobId);
 
     if (done.length) this.settling.update((ids) => new Set([...ids, ...done]));
     this.list.set(jobs);
