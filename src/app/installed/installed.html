@@ -1,10 +1,12 @@
 <div appListKeys class="flex h-full flex-col">
   <header class="px-6 py-5">
     <div class="page flex items-center gap-3">
-      <h1 class="flex-1 whitespace-nowrap">
+      <h1 tabindex="-1" class="flex-1 whitespace-nowrap outline-none">
         {{ t().installed }}
         @if (library.apps(); as apps) {
-          <span class="ml-1 text-sm font-normal text-muted">{{ t().appCount(apps.length) }}</span>
+          <span class="ml-1 text-sm font-normal text-muted">{{
+            filter().trim() ? t().filteredCount(shown(), apps.length) : t().appCount(apps.length)
+          }}</span>
         }
         @if (library.loading() && library.apps()) {
           <app-progress-ring class="ml-2 align-[-3px] text-muted" [value]="null" />
@@ -14,13 +16,14 @@
         class="w-56 min-w-0"
         [label]="t().filter"
         [placeholder]="t().filterHint"
-        [(value)]="filter"
+        [value]="filter()"
+        (valueChange)="filter.set($event); scroller.scrollTop = 0"
       />
       <app-list-menu (exportList)="exportList()" (importList)="importList()" />
     </div>
   </header>
 
-  <div class="min-h-0 flex-1 overflow-y-auto px-6 pb-6 scroller">
+  <div #scroller class="min-h-0 flex-1 overflow-y-auto px-6 pb-6 scroller">
     <div class="page flex flex-col gap-6">
       @if (library.apps()) {
         @for (section of sections().listed; track section.key) {

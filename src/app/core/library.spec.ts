@@ -40,6 +40,7 @@ class FakeBackend {
     );
   icons = async () => ({});
   jobs = async (): Promise<Job[]> => [];
+  cancel = vi.fn(async () => undefined);
   onJobs = (handler: (jobs: Job[]) => void) => (this.emit = handler);
 }
 
@@ -121,6 +122,35 @@ describe('Library and Jobs', () => {
     backend.emit([{ ...job('downloading'), jobId: 2 }]);
     backend.emit([{ ...job('cancelled'), jobId: 2 }]);
     expect(backend.answers).toHaveLength(1);
+  });
+
+  it('remembers for the whole session which apps need a restart', () => {
+    const jobs = TestBed.inject(Jobs);
+    backend.emit([{ ...job('done'), id: 'Docker', name: 'Docker Desktop', reboot: true }]);
+    backend.emit([]);
+    backend.emit([job('working')]);
+    expect([...jobs.restarts().values()]).toEqual(['Docker Desktop']);
+    backend.emit([{ ...job('done'), reboot: true }]);
+    backend.emit([{ ...job('done'), jobId: 3, id: 'Docker', name: 'Docker Desktop' }]);
+    expect([...jobs.restarts().values()]).toEqual(['Docker Desktop', 'New App']);
+  });
+
+  it('cancels all that waits before the download, and leaves an installer alone', () => {
+    const jobs = TestBed.inject(Jobs);
+    const queue = (state: Job['state']) => [
+      { ...job(state), jobId: 4 },
+      { ...job('queued'), jobId: 5 },
+      { ...job('done'), jobId: 2 },
+      { ...job('queued'), jobId: 6 },
+    ];
+    backend.emit(queue('downloading'));
+    jobs.cancelAll();
+    expect(backend.cancel.mock.calls.flat()).toEqual([6, 5, 4]);
+
+    backend.cancel.mockClear();
+    backend.emit(queue('working'));
+    jobs.cancelAll();
+    expect(backend.cancel.mock.calls.flat()).toEqual([6, 5]);
   });
 
   it('knows when winget could not look for every update', async () => {

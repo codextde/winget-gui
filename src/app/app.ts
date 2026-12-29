@@ -15,6 +15,7 @@ import { FullPage } from './setup/full-page';
 import { SetupPage } from './setup/setup-page';
 import { ErrorText } from './shared/error-text';
 import { CloseDialog } from './shell/close-dialog';
+import { FocusKeeper } from './shell/focus-keeper';
 import { NoticeBar } from './shell/notice-bar';
 import { Sidebar } from './shell/sidebar';
 import { Updates } from './updates/updates';
@@ -29,6 +30,7 @@ const VIEW_KEYS: Record<string, View> = { '1': 'discover', '2': 'installed', '3'
     DetailsPanel,
     Discover,
     ErrorText,
+    FocusKeeper,
     FullPage,
     Installed,
     NoticeBar,

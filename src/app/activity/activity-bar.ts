@@ -1,11 +1,13 @@
 import { Component, computed, effect, inject } from '@angular/core';
+import { canRetry } from '../core/errors';
 import { Jobs } from '../core/jobs';
 import { Navigation } from '../core/navigation';
 import { canCancel, fraction } from '../core/row-state';
+import { listed } from '../i18n/format';
 import { I18n } from '../i18n/i18n';
 import { Icon } from '../shared/icon';
 import { JobRow } from './job-row';
-import { byRelevance, jobText, resultMood, resultText } from './summary';
+import { byRelevance, jobText, onlyFailure, resultMood, resultText } from './summary';
 
 const SUCCESS_TIME = 10_000;
 
@@ -42,7 +44,18 @@ export class ActivityBar {
   });
   protected readonly waiting = computed(() => this.jobs.unfinished().length - 1);
   protected readonly mood = computed(() => resultMood(this.jobs.list()));
-  protected readonly reboot = computed(() => this.jobs.list().some((job) => job.reboot));
+  /** The bar only says why when the list, which does too, is closed. */
+  protected readonly failure = computed(() =>
+    this.current() || this.navigation.activityOpen() ? null : onlyFailure(this.jobs.list()),
+  );
+  protected readonly reason = computed(
+    () => this.t().errors[this.failure()?.error?.code ?? 'unknown'].title,
+  );
+  protected readonly retryable = computed(() => canRetry(this.failure()?.error ?? null));
+  protected readonly restart = computed(() => {
+    const names = this.jobs.restarts();
+    return names.size ? this.t().restartNeeded(listed(this.i18n.region(), names.values())) : null;
+  });
   protected readonly sorted = computed(() => [...this.jobs.list()].sort(byRelevance));
 
   /** Good news leaves by itself; anything the user has to know stays. */
@@ -51,7 +64,6 @@ export class ActivityBar {
       this.jobs.list().length > 0 &&
       !this.jobs.busy() &&
       this.mood() !== 'bad' &&
-      !this.reboot() &&
       !this.navigation.activityOpen(),
   );
 

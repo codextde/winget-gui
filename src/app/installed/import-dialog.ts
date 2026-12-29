@@ -1,4 +1,4 @@
-import { Component, inject, input, output } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { ImportPreview } from '../core/api';
 import { Jobs } from '../core/jobs';
 import { I18n } from '../i18n/i18n';
@@ -13,16 +13,28 @@ import { Icon } from '../shared/icon';
       <div class="flex flex-col gap-4">
         @if (preview().missing.length) {
           <div>
-            <p class="mb-2 font-semibold">{{ t().importMissing(preview().missing.length) }}</p>
+            <div class="mb-2 flex items-baseline justify-between gap-3">
+              <p class="font-semibold">{{ t().importMissing(preview().missing.length) }}</p>
+              <button type="button" class="link shrink-0 text-[13px]" (click)="toggleAll()">
+                {{ chosen().length ? t().selectNone : t().selectAll }}
+              </button>
+            </div>
             <ul
-              tabindex="0"
               class="max-h-52 overflow-y-auto rounded-card border border-line"
               [attr.aria-label]="t().importMissing(preview().missing.length)"
             >
               @for (app of preview().missing; track app.id) {
-                <li class="flex items-baseline gap-3 border-line px-3 py-1.5 not-first:border-t">
-                  <span class="flex-1 truncate">{{ app.name }}</span>
-                  <span class="max-w-1/2 truncate text-xs text-muted">{{ app.id }}</span>
+                <li class="border-line not-first:border-t">
+                  <label class="flex items-center gap-3 px-3 py-1.5 hover:bg-hover">
+                    <input
+                      type="checkbox"
+                      class="size-4 shrink-0 accent-accent"
+                      [checked]="!skipped().has(app.id)"
+                      (change)="toggle(app.id)"
+                    />
+                    <span class="flex-1 truncate">{{ app.name }}</span>
+                    <span class="max-w-1/2 truncate text-xs text-muted">{{ app.id }}</span>
+                  </label>
                 </li>
               }
             </ul>
@@ -50,8 +62,14 @@ import { Icon } from '../shared/icon';
           {{ preview().missing.length ? t().cancel : t().close }}
         </button>
         @if (preview().missing.length) {
-          <button type="button" class="btn btn-primary" autofocus (click)="install()">
-            {{ t().installCount(preview().missing.length) }}
+          <button
+            type="button"
+            class="btn btn-primary"
+            autofocus
+            [disabled]="!chosen().length"
+            (click)="install()"
+          >
+            {{ t().installCount(chosen().length) }}
           </button>
         }
       </ng-container>
@@ -64,8 +82,26 @@ export class ImportDialog {
   readonly preview = input.required<ImportPreview>();
   readonly closed = output();
 
+  protected readonly skipped = signal<ReadonlySet<string>>(new Set());
+  protected readonly chosen = computed(() =>
+    this.preview().missing.filter((app) => !this.skipped().has(app.id)),
+  );
+
+  protected toggle(id: string): void {
+    this.skipped.update((ids) => {
+      const others = new Set(ids);
+      if (!others.delete(id)) others.add(id);
+      return others;
+    });
+  }
+
+  protected toggleAll(): void {
+    const all = this.preview().missing.map((app) => app.id);
+    this.skipped.set(new Set(this.chosen().length ? all : []));
+  }
+
   protected install(): void {
-    this.jobs.enqueue(this.preview().missing);
+    this.jobs.enqueue(this.chosen());
     this.closed.emit();
   }
 }

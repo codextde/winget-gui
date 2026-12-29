@@ -30,7 +30,7 @@ export class Library {
 
   readonly byId = computed(() => new Map(this.apps()?.map((app) => [app.id, app])));
   readonly known = computed(() => this.apps() !== null || this.error() !== null);
-  private readonly outdated = computed(() => (this.apps() ?? []).filter(hasUpdate));
+  readonly outdated = computed(() => (this.apps() ?? []).filter(hasUpdate));
   readonly updates = computed(() =>
     this.outdated().filter((app) => !this.ignoreList.ids().has(app.id)),
   );

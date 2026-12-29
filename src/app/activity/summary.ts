@@ -26,9 +26,16 @@ export function jobText(job: Job, t: Dictionary, region: string): string {
   }
 }
 
+/** The one job that failed; null when there are none or several. */
+export function onlyFailure(jobs: readonly Job[]): Job | null {
+  const failed = jobs.filter((job) => job.state === 'failed');
+  return failed.length === 1 ? failed[0] : null;
+}
+
 /** The line in the bar once nothing runs any more. */
 export function resultText(jobs: readonly Job[], t: Dictionary, region: string): string {
-  if (jobs.length === 1) return jobText(jobs[0], t, region);
+  const single = jobs.length === 1 ? jobs[0] : onlyFailure(jobs);
+  if (single) return jobText(single, t, region);
   const count = (state: Job['state']) => jobs.filter((job) => job.state === state).length;
   if (count('failed')) return t.someFailed(count('failed'), jobs.length);
   return count('done') ? t.allDone(count('done')) : t.allCancelled;

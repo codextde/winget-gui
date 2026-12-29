@@ -191,6 +191,12 @@
       background: color-mix(in srgb, var(--accent) 80%, var(--ink));
       color: var(--on-accent);
     }
+
+    &:disabled {
+      border-color: var(--line);
+      background: transparent;
+      color: var(--muted);
+    }
   }
 
   .btn-danger {
@@ -367,6 +373,17 @@
 
     &[aria-current] {
       background: color-mix(in srgb, var(--accent) 12%, var(--card));
+    }
+  }
+
+  .row.dimmed {
+    > :not(.row-actions) {
+      --ink: var(--muted);
+      color: var(--ink);
+    }
+
+    > app-app-icon {
+      opacity: 0.5;
     }
   }
 

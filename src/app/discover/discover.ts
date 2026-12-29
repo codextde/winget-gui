@@ -12,7 +12,7 @@ import { SearchResults } from './search-results';
   host: { class: 'block h-full' },
   template: `
     <div appListKeys class="flex h-full flex-col">
-      <h1 class="sr-only">{{ t().discover }}</h1>
+      <h1 tabindex="-1" class="sr-only">{{ t().discover }}</h1>
       <div class="px-6 py-5">
         <app-search-field
           class="page"

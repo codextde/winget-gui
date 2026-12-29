@@ -40,9 +40,17 @@ import { ProgressRing } from './progress-ring';
       }
       @case ('installed') {
         @if (!hideInstalled()) {
-          <span class="btn-action flex items-center justify-center gap-1.5 text-[13px] text-muted">
-            <app-icon name="check" [size]="14" />{{ t().isInstalled }}
-          </span>
+          @if (primary()) {
+            <span class="mr-2 flex items-center gap-1.5 text-[13px]">
+              <app-icon name="done" class="text-success" />{{ t().isInstalled }}
+            </span>
+          } @else {
+            <span
+              class="btn-action flex items-center justify-center gap-1.5 text-[13px] text-muted"
+            >
+              <app-icon name="check" [size]="14" />{{ t().isInstalled }}
+            </span>
+          }
         }
       }
     }

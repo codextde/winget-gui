@@ -43,9 +43,6 @@ const TONES: Partial<Record<Job['state'], string>> = {
       @if (hanging()) {
         <p class="text-muted">{{ t().takesLong }}</p>
       }
-      @if (job().reboot) {
-        <p class="text-muted">{{ t().restartNeeded }}</p>
-      }
     </div>
     @if (job().hasLog) {
       <button type="button" class="btn btn-quiet" (click)="jobs.openLog(job())">

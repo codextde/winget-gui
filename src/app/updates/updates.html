@@ -2,7 +2,7 @@
   <header class="px-6 py-5">
     <div class="page flex items-center gap-2">
       <div class="flex min-w-0 flex-1 items-baseline gap-3">
-        <h1>{{ t().updates }}</h1>
+        <h1 tabindex="-1" class="outline-none">{{ t().updates }}</h1>
         @if (checkedAt(); as time) {
           <span class="truncate text-[13px] text-muted">{{ t().lastChecked(time) }}</span>
         }
@@ -30,7 +30,7 @@
   <div class="min-h-0 flex-1 overflow-y-auto px-6 pb-6 scroller">
     <div class="page flex flex-col gap-6">
       @if (library.apps()) {
-        @if (library.updates().length) {
+        @if (rows().length) {
           @if (!library.complete()) {
             <p class="flex items-center gap-2 text-[13px] text-muted">
               <app-icon name="warning" [size]="14" />
@@ -38,22 +38,40 @@
             </p>
           }
           <ul class="list" [attr.aria-label]="t().updatesAvailable">
-            @for (app of library.updates(); track app.id) {
-              <li appRow [app]="app" [version]="app.version" [newer]="app.update">
+            @for (app of rows(); track app.id) {
+              <li
+                appRow
+                [class.dimmed]="ignored(app.id)"
+                [app]="app"
+                [version]="app.version"
+                [newer]="app.update"
+              >
                 <ng-container subtitle>{{ app.publisher }}</ng-container>
                 <div class="row-actions">
-                  @if (!busy(app.id)) {
+                  @if (ignored(app.id)) {
+                    <span class="px-3 text-[13px] text-muted">{{ t().ignored }}</span>
                     <button
                       type="button"
-                      class="btn btn-quiet hide-tight"
-                      [attr.aria-label]="t().ignoreNamed(app.name)"
-                      [title]="t().ignoreNamed(app.name)"
-                      (click)="ignoreList.add(app.id)"
+                      class="btn btn-action"
+                      [attr.aria-label]="t().undoNamed(app.name)"
+                      (click)="undo(app.id)"
                     >
-                      {{ t().ignore }}
+                      {{ t().undo }}
                     </button>
+                  } @else {
+                    @if (!busy(app.id)) {
+                      <button
+                        type="button"
+                        class="btn btn-quiet hide-tight"
+                        [attr.aria-label]="t().ignoreNamed(app.name)"
+                        [title]="t().ignoreNamed(app.name)"
+                        (click)="ignore(app.id)"
+                      >
+                        {{ t().ignore }}
+                      </button>
+                    }
+                    <app-action [app]="app" />
                   }
-                  <app-action [app]="app" />
                 </div>
               </li>
             }
@@ -61,13 +79,21 @@
         } @else if (!library.complete()) {
           <app-empty-state icon="warning" [heading]="t().checkIncomplete">
             {{ t().checkIncompleteHint }}
+            <button
+              type="button"
+              class="btn"
+              [disabled]="library.checking()"
+              (click)="library.checkForUpdates()"
+            >
+              {{ library.checking() ? t().checking : t().checkAgain }}
+            </button>
           </app-empty-state>
         } @else {
           <app-empty-state icon="done" [heading]="t().upToDate">
             {{ t().upToDateHint }}
           </app-empty-state>
         }
-        @if (library.ignoredUpdates(); as ignored) {
+        @if (ignoredRows(); as ignored) {
           @if (ignored.length) {
             <section>
               <button

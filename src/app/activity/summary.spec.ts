@@ -1,6 +1,6 @@
 import { Job } from '../core/api';
 import { en } from '../i18n/en';
-import { resultMood, resultText } from './summary';
+import { onlyFailure, resultMood, resultText } from './summary';
 
 const jobs = (...states: Job['state'][]): Job[] =>
   states.map((state, index) => ({
@@ -26,7 +26,16 @@ describe('the result of the queue', () => {
   });
 
   it('is bad news as soon as something failed', () => {
-    expect(resultText(jobs('done', 'failed'), en, 'en-US')).toBe('1 of 2 tasks failed');
     expect(resultMood(jobs('done', 'failed'))).toBe('bad');
+  });
+
+  it('names the app when one failed, and counts when several did', () => {
+    const one = jobs('done', 'failed', 'done');
+    expect(onlyFailure(one)?.name).toBe('App 1');
+    expect(resultText(one, en, 'en-US')).toBe('App 1 couldn’t be installed');
+
+    const several = jobs('failed', 'done', 'failed');
+    expect(onlyFailure(several)).toBeNull();
+    expect(resultText(several, en, 'en-US')).toBe('2 of 3 tasks failed');
   });
 });

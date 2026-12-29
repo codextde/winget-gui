@@ -24,38 +24,38 @@
     </button>
   </header>
 
-  <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 pt-1 pb-6">
-    @if (failedJob(); as job) {
-      <app-job-problem [job]="job" />
-    }
-    @if (state().kind !== 'failed' && (state().kind !== 'installed' || installed())) {
-      <div class="flex items-center gap-2">
-        <app-action [app]="app()" [primary]="true" />
-        @if (installed(); as entry) {
-          @if (state().kind !== 'busy') {
-            <button type="button" class="btn btn-quiet" (click)="jobs.removal.set(entry)">
-              {{ t().uninstall }}
-            </button>
+  <div class="scroller flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 pt-1 pb-6">
+    <div class="flex flex-col gap-5">
+      @if (failedJob(); as job) {
+        <app-job-problem [job]="job" />
+      }
+      @if (state().kind !== 'failed' && (state().kind !== 'installed' || installed())) {
+        <div class="flex items-center gap-2">
+          <app-action [app]="app()" [primary]="true" />
+          @if (installed(); as entry) {
+            @if (state().kind !== 'busy') {
+              <button type="button" class="btn" (click)="jobs.removal.set(entry)">
+                {{ t().uninstall }}
+              </button>
+            }
           }
+        </div>
+      }
+      <div class="-mt-3 empty:hidden">
+        @if (ignored()) {
+          <p class="text-[13px] text-muted">
+            {{ t().updatesIgnored }}
+            <button type="button" class="link" (click)="ignoreList.remove(app().id)">
+              {{ t().showAgain }}
+            </button>
+          </p>
+        } @else if (state().kind === 'update') {
+          <button type="button" class="btn" (click)="ignoreList.add(app().id)">
+            {{ t().ignoreUpdates }}
+          </button>
         }
       </div>
-    }
-    @if (ignored()) {
-      <p class="text-[13px] text-muted">
-        {{ t().updatesIgnored }}
-        <button type="button" class="link" (click)="ignoreList.remove(app().id)">
-          {{ t().showAgain }}
-        </button>
-      </p>
-    } @else if (state().kind === 'update') {
-      <button
-        type="button"
-        class="-mt-2 self-start text-[13px] text-muted hover:text-ink hover:underline"
-        (click)="ignoreList.add(app().id)"
-      >
-        {{ t().ignoreUpdates }}
-      </button>
-    }
+    </div>
 
     @if (details(); as details) {
       @if (installed() && !details.catalog) {

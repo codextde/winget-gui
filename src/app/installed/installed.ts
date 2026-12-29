@@ -66,9 +66,11 @@ export class Installed {
     ].filter((section) => section.apps.length);
     return { listed: sections, system };
   });
-  protected readonly empty = computed(
-    () => !this.sections().listed.length && !this.sections().system.length,
-  );
+  protected readonly shown = computed(() => {
+    const { listed, system } = this.sections();
+    return listed.reduce((sum, section) => sum + section.count, system.length);
+  });
+  protected readonly empty = computed(() => !this.shown());
   /** A match hidden in a closed group would look like no match. */
   protected readonly showSystem = computed(() => this.systemOpen() || this.filter().trim() !== '');
 

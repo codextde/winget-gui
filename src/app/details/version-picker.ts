@@ -35,7 +35,7 @@ import { kindForVersion } from './versions';
         class="btn"
         [disabled]="busy() || version() === details().installed"
         [attr.aria-label]="t().installNamed(details().name + ' ' + version())"
-        (click)="install()"
+        (click)="install(); select.focus()"
       >
         {{ t().install }}
       </button>

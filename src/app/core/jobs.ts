@@ -27,8 +27,11 @@ export class Jobs {
 
   /** The job whose installer has been running suspiciously long. */
   readonly hanging = signal<number | null>(null);
+  /** Names of the apps Windows has to restart for, by id. Stays when their jobs are cleared. */
+  readonly restarts = signal<ReadonlyMap<string, string>>(new Map());
 
   readonly unfinished = computed(() => this.list().filter((job) => !isFinished(job)));
+  readonly cancellable = computed(() => this.unfinished().filter(canCancel));
   readonly busy = computed(() => this.unfinished().length > 0);
   readonly current = computed(
     () => this.unfinished().find((job) => job.state !== 'queued') ?? this.unfinished().at(0),
@@ -80,6 +83,11 @@ export class Jobs {
     if (canCancel(job)) void this.notices.watch(this.backend.cancel(job.jobId));
   }
 
+  /** What waits goes first: the end of a download would start the next job. */
+  cancelAll(): void {
+    [...this.cancellable()].reverse().forEach((job) => this.cancel(job));
+  }
+
   stopWaiting(job: Job): void {
     void this.notices.watch(this.backend.stopWaiting(job.jobId));
   }
@@ -100,6 +108,7 @@ export class Jobs {
     const jobs = await this.backend.jobs();
     if (this.heard) return;
     this.list.set(jobs);
+    this.rememberRestarts(jobs);
     this.watch(jobs.find((job) => job.state === 'working'));
   }
 
@@ -121,6 +130,7 @@ export class Jobs {
 
     if (done.length) this.settling.update((ids) => new Set([...ids, ...done]));
     this.list.set(jobs);
+    this.rememberRestarts(jobs);
     this.watch(jobs.find((job) => job.state === 'working'));
     ended.forEach((job) => this.announce(job));
 
@@ -129,6 +139,14 @@ export class Jobs {
         this.settling.update((ids) => new Set([...ids].filter((id) => !done.includes(id))));
       });
     }
+  }
+
+  private rememberRestarts(jobs: Job[]): void {
+    const apps = jobs.filter((job) => job.reboot && !this.restarts().has(job.id));
+    if (!apps.length) return;
+    this.restarts.update((known) => {
+      return new Map([...known, ...apps.map(({ id, name }) => [id, name] as const)]);
+    });
   }
 
   private watch(job: Job | undefined): void {
@@ -144,7 +162,8 @@ export class Jobs {
   private announce(job: Job): void {
     const t = this.i18n.t();
     if (job.state === 'done') {
-      this.notices.announcement.set(t.done[job.kind](job.name));
+      const done = t.done[job.kind](job.name);
+      this.notices.announcement.set(job.reboot ? `${done}. ${t.restartNeeded(job.name)}` : done);
     } else if (job.state === 'cancelled') {
       this.notices.announcement.set(t.wasCancelled(job.name));
     } else {

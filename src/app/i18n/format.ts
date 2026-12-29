@@ -20,6 +20,11 @@ export function percent(region: string, fraction: number): string {
   );
 }
 
+/** "Docker Desktop and Git" */
+export function listed(region: string, names: Iterable<string>): string {
+  return new Intl.ListFormat(region).format(names);
+}
+
 export function time(region: string, date: Date): string {
   return new Intl.DateTimeFormat(region, { hour: '2-digit', minute: '2-digit' }).format(date);
 }
