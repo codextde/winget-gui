@@ -1,81 +1,171 @@
-name: "Release"
+name: Release
+
+# scripts/bump-version.sh 1.0.1, commit, then: git tag v1.0.1 && git push origin HEAD v1.0.1
+# Builds and signs the installers for x64 and arm64 and puts them into a draft. Try it, then publish the draft on GitHub:
+# from then on people download it and installed apps update themselves.
 
 on:
-  create:
-    tags:
-      - "*"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
 
 jobs:
-  create-release:
-    runs-on: ubuntu-20.04
-    outputs:
-      release_id: ${{ steps.create-release.outputs.result }}
+  check:
+    uses: ./.github/workflows/ci.yml
 
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v3
-      - name: setup node
-        uses: actions/setup-node@v3
-        with:
-          node-version: 16
-      - name: get version
-        run: echo "PACKAGE_VERSION=$(node -p "require('./package.json').version")" >> $GITHUB_ENV
-      - name: create release
-        id: create-release
-        uses: actions/github-script@v6
-        with:
-          script: |
-            const { data } = await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: `app-v${process.env.PACKAGE_VERSION}`,
-              name: `Desktop App v${process.env.PACKAGE_VERSION}`,
-              body: 'Take a look at the assets to download and install this app.',
-              draft: true,
-              prerelease: false
-            })
+      - uses: actions/checkout@v7
+      - run: scripts/bump-version.sh --check "${GITHUB_REF_NAME#v}"
 
-            return data.id
-
-  build-tauri:
-    needs: create-release
+  build:
+    name: Build (${{ matrix.arch }})
+    needs: version
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows-latest]
-
-    runs-on: ${{ matrix.platform }}
+        include:
+          - { arch: x64, runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { arch: arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v3
-      - name: setup node
-        uses: actions/setup-node@v3
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: 16
-      - name: install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-      - name: install app dependencies and build it
-        run: yarn && yarn build
-      - uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
-          releaseId: ${{ needs.create-release.outputs.release_id }}
+          toolchain: stable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm tauri build --ci --no-bundle --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program-${{ matrix.arch }}
+          path: src-tauri/target/${{ matrix.target }}/release/winget-gui.exe
+          if-no-files-found: error
+          retention-days: 7
 
-  publish-release:
-    runs-on: ubuntu-latest
-    needs: [create-release, build-tauri]
-
+  # Dependencies run code while they are built, so the keys are only on a machine that builds nothing.
+  sign:
+    name: Sign (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, target: x86_64-pc-windows-msvc }
+          - { arch: arm64, target: aarch64-pc-windows-msvc }
+    runs-on: windows-2025
+    timeout-minutes: 30
+    environment: release
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: publish release
-        id: publish-release
-        uses: actions/github-script@v6
-        env:
-          release_id: ${{ needs.create-release.outputs.release_id }}
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@v7
         with:
-          script: |
-            github.rest.repos.updateRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              release_id: process.env.release_id,
-              draft: false,
-              prerelease: false
-            })
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: program-${{ matrix.arch }}
+          path: src-tauri/target/${{ matrix.target }}/release
+
+      - name: Set up signing
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/jsign.jar" https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar
+          (cd "$RUNNER_TEMP" && echo "6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5  jsign.jar" | sha256sum -c -)
+          echo "JSIGN_JAR=$(cygpath -m "$RUNNER_TEMP/jsign.jar")" >> "$GITHUB_ENV"
+          jq -n --arg bash "$(cygpath -m "$(command -v bash)")" --arg script "$(cygpath -m "$GITHUB_WORKSPACE/scripts/windows-sign.sh")" \
+            '{bundle: {windows: {signCommand: {cmd: $bash, args: [$script, "%1"]}}}}' > "$RUNNER_TEMP/sign.json"
+
+      - name: Bundle and sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WINDOWS_SIGNING_ENDPOINT: ${{ secrets.WINDOWS_SIGNING_ENDPOINT }}
+          WINDOWS_SIGNING_ACCOUNT: ${{ secrets.WINDOWS_SIGNING_ACCOUNT }}
+          WINDOWS_SIGNING_PROFILE: ${{ secrets.WINDOWS_SIGNING_PROFILE }}
+        run: pnpm tauri bundle --ci --target ${{ matrix.target }} --config "$(cygpath -m "$RUNNER_TEMP/sign.json")"
+
+      - name: Check the signatures
+        run: |
+          installer=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe)
+          7z x -y -o"$(cygpath -w "$RUNNER_TEMP/installed")" "$(cygpath -w "$installer")" > /dev/null
+          pwsh -NoProfile -File scripts/windows-verify.ps1 "$(cygpath -w "$installer")" "$(cygpath -w "$RUNNER_TEMP/installed/winget-gui.exe")"
+          mkdir -p "$RUNNER_TEMP/dist"
+          cp "$installer" "$RUNNER_TEMP/dist/Winget-GUI-${{ matrix.arch }}-setup.exe"
+          cp "$installer.sig" "$RUNNER_TEMP/dist/Winget-GUI-${{ matrix.arch }}-setup.exe.sig"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Draft the release
+    needs: [check, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: dist-release
+
+      - name: Write the update feed
+        run: |
+          sudo apt-get install -y -qq minisign > /dev/null
+          awk -v version="${TAG#v}" '$0 ~ "^## " version "($| )" {on = 1; next} /^## / {on = 0} on' CHANGELOG.md | sed '/./,$!d' > notes.md
+          [ -s notes.md ] || { echo "::error::CHANGELOG.md says nothing about $TAG"; exit 1; }
+          cd dist-release
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          jq -n --arg version "${TAG#v}" --rawfile notes ../notes.md --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg base "$base" \
+            --rawfile x64 Winget-GUI-x64-setup.exe.sig --rawfile arm64 Winget-GUI-arm64-setup.exe.sig \
+            '{version: $version, notes: $notes, pub_date: $date, platforms: {
+              "windows-x86_64": {signature: $x64, url: ($base + "/Winget-GUI-x64-setup.exe")},
+              "windows-aarch64": {signature: $arm64, url: ($base + "/Winget-GUI-arm64-setup.exe")}}}' > latest.json
+          jq -r .plugins.updater.pubkey ../src-tauri/tauri.conf.json | base64 -d > ../updater.pub
+          for installer in *-setup.exe; do
+            base64 -d "$installer.sig" > ../installer.minisig
+            minisign -V -p ../updater.pub -x ../installer.minisig -m "$installer"
+          done
+          rm ./*.sig
+          sha256sum -- * > SHA256SUMS.txt
+          cat latest.json SHA256SUMS.txt
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist-release/*
+
+      - run: gh release create "$TAG" dist-release/* --draft --verify-tag --title "Winget GUI ${TAG#v}" --notes-file notes.md

@@ -1,0 +1,56 @@
+@switch (session.page()) {
+  @case ('missing') {
+    <app-setup-page />
+  }
+  @case ('blocked') {
+    <app-full-page icon="stopped" [heading]="t().blockedTitle">
+      <p>{{ t().blockedText }}</p>
+      <p class="text-muted">{{ t().blockedHint }}</p>
+    </app-full-page>
+  }
+  @case ('error') {
+    <app-full-page icon="warning" [heading]="t().startFailed">
+      @if (session.error(); as error) {
+        <app-error-text [error]="error" />
+      }
+      <button type="button" class="btn btn-primary" (click)="session.connect()">
+        {{ t().retry }}
+      </button>
+    </app-full-page>
+  }
+  @default {
+    <div class="flex h-full">
+      <app-sidebar />
+      <div appFocusKeeper class="flex min-w-0 flex-1 flex-col border-l border-line bg-content">
+        <div class="relative flex min-h-0 flex-1 overflow-hidden">
+          <main class="@container min-w-0 flex-1">
+            @switch (navigation.view()) {
+              @case ('discover') {
+                <app-discover />
+              }
+              @case ('installed') {
+                <app-installed />
+              }
+              @case ('updates') {
+                <app-updates />
+              }
+            }
+          </main>
+          @if (navigation.selected(); as app) {
+            <app-details-panel [app]="app" />
+          }
+        </div>
+        <app-notice-bar />
+        <app-activity-bar />
+      </div>
+    </div>
+  }
+}
+
+@if (jobs.removal(); as app) {
+  <app-uninstall-dialog [app]="app" />
+}
+@if (session.closeBlocked()) {
+  <app-close-dialog />
+}
+<div class="sr-only" aria-live="polite">{{ notices.announcement() }}</div>

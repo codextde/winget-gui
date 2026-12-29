@@ -1,0 +1,165 @@
+<aside
+  tabindex="-1"
+  class="enter-panel absolute inset-y-0 right-0 z-10 flex w-[340px] flex-col border-l border-line bg-card shadow-flyout outline-none beside:static beside:shrink-0 beside:shadow-none wide:w-[380px]"
+  [attr.aria-label]="t().details + ': ' + app().name"
+>
+  <header class="flex items-start gap-3 p-5 pb-3">
+    <app-app-icon [appId]="app().id" [name]="app().name" [large]="true" />
+    <div class="min-w-0 flex-1">
+      <h2 class="selectable text-lg leading-6 break-words">{{ app().name }}</h2>
+      @if (details()?.publisher ?? installed()?.publisher; as publisher) {
+        <p class="selectable truncate text-[13px] text-muted">{{ publisher }}</p>
+      } @else if (!details() && !error()) {
+        <span class="skeleton mt-1 h-3 w-28"></span>
+      }
+    </div>
+    <button
+      type="button"
+      class="btn btn-quiet btn-icon -mt-1 -mr-2"
+      [attr.aria-label]="t().closeDetails"
+      [title]="t().closeDetails"
+      (click)="navigation.closeDetails()"
+    >
+      <app-icon name="close" />
+    </button>
+  </header>
+
+  <div class="scroller flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 pt-1 pb-6">
+    <div class="flex flex-col gap-5">
+      @if (failedJob(); as job) {
+        <app-job-problem [job]="job" />
+      }
+      @if (state().kind !== 'failed' && (state().kind !== 'installed' || installed())) {
+        <div class="flex items-center gap-2">
+          <app-action [app]="app()" [primary]="true" />
+          @if (installed(); as entry) {
+            @if (state().kind !== 'busy') {
+              <button type="button" class="btn" (click)="jobs.removal.set(entry)">
+                {{ t().uninstall }}
+              </button>
+            }
+          }
+        </div>
+      }
+      <div class="-mt-3 empty:hidden">
+        @if (ignored()) {
+          <p class="text-[13px] text-muted">
+            {{ t().updatesIgnored }}
+            <button type="button" class="link" (click)="ignoreList.remove(app().id)">
+              {{ t().showAgain }}
+            </button>
+          </p>
+        } @else if (state().kind === 'update') {
+          <button type="button" class="btn" (click)="ignoreList.add(app().id)">
+            {{ t().ignoreUpdates }}
+          </button>
+        }
+      </div>
+    </div>
+
+    @if (details(); as details) {
+      @if (installed() && !details.catalog) {
+        <p class="text-[13px] text-muted">{{ t().noCatalog }}</p>
+      }
+      @if (details.description; as description) {
+        <p class="selectable text-[13px] break-words whitespace-pre-line">{{ description }}</p>
+      }
+      @if (links().length) {
+        <ul class="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+          @for (link of links(); track link.label) {
+            <li>
+              <button
+                type="button"
+                class="link inline-flex items-center gap-1"
+                [title]="link.url"
+                (click)="open(link.url)"
+              >
+                {{ link.label }}<app-icon name="external" [size]="12" />
+              </button>
+            </li>
+          }
+        </ul>
+      }
+
+      <dl class="facts">
+        @if (installed()) {
+          <dt>{{ t().installedVersion }}</dt>
+          <dd>{{ details.installed ?? t().unknownShort }}</dd>
+        }
+        @if (details.latest; as latest) {
+          <dt>{{ t().newestVersion }}</dt>
+          <dd>{{ latest }}</dd>
+        }
+        @if (details.license; as license) {
+          <dt>{{ t().license }}</dt>
+          <dd>
+            @if (details.licenseUrl; as url) {
+              <button type="button" class="link text-start" [title]="url" (click)="open(url)">
+                {{ license }}
+              </button>
+            } @else {
+              {{ license }}
+            }
+          </dd>
+        }
+        @if (details.installerType; as type) {
+          <dt>{{ t().installer }}</dt>
+          <dd>{{ installerName(type) }}</dd>
+        }
+        @if (details.catalog) {
+          <dt>{{ t().permissions }}</dt>
+          <dd>{{ details.elevation ? t().elevation : t().noElevation }}</dd>
+        }
+        @if (installed() && details.scope; as scope) {
+          <dt>{{ t().scope }}</dt>
+          <dd>{{ scope === 'user' ? t().scopeUser : t().scopeMachine }}</dd>
+        }
+        <dt>{{ t().wingetId }}</dt>
+        <dd class="flex items-start gap-1">
+          <span class="min-w-0 break-all">{{ details.id }}</span>
+          <button
+            type="button"
+            class="btn btn-quiet btn-icon -my-1 min-h-7 w-7"
+            [attr.aria-label]="t().copyId"
+            [title]="copied() ? t().copied : t().copyId"
+            (click)="copyId()"
+          >
+            <app-icon [name]="copied() ? 'check' : 'copy'" [size]="14" />
+          </button>
+        </dd>
+        @if (tags().length) {
+          <dt>{{ t().tags }}</dt>
+          <dd>{{ tags().join(', ') }}</dd>
+        }
+      </dl>
+
+      @if (details.versions.length > 1) {
+        <app-version-picker [details]="details" />
+      }
+      @if (details.releaseNotes; as notes) {
+        <details class="group text-[13px]">
+          <summary class="-ml-0.5 flex list-none items-center gap-1 font-semibold">
+            <app-icon name="right" [size]="14" class="group-open:rotate-90" />{{ t().releaseNotes }}
+          </summary>
+          <p class="selectable mt-2 break-words whitespace-pre-line">{{ notes }}</p>
+        </details>
+      }
+    } @else if (error(); as error) {
+      <div>
+        <h3 class="mb-1 font-semibold">{{ t().detailsFailed }}</h3>
+        <app-error-text class="text-[13px]" [error]="error" />
+        <button type="button" class="btn mt-3" (click)="load()">{{ t().retry }}</button>
+      </div>
+    } @else {
+      <div class="flex flex-col gap-2.5" aria-hidden="true">
+        <span class="skeleton h-3 w-full"></span>
+        <span class="skeleton h-3 w-11/12"></span>
+        <span class="skeleton h-3 w-2/3"></span>
+        <span class="skeleton mt-5 h-3 w-4/5"></span>
+        <span class="skeleton h-3 w-3/5"></span>
+        <span class="skeleton h-3 w-3/4"></span>
+        <span class="skeleton h-3 w-1/2"></span>
+      </div>
+    }
+  </div>
+</aside>

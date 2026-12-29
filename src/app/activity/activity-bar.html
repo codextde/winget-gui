@@ -1,0 +1,125 @@
+@if (jobs.list().length || restart()) {
+  <section class="@container border-t border-line bg-card" [attr.aria-label]="t().activity">
+    @if (current(); as job) {
+      <div
+        class="progress rounded-none"
+        role="progressbar"
+        [attr.aria-label]="text()"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        [attr.aria-valuenow]="percent()"
+      >
+        @if (job.state !== 'queued') {
+          <div [class.indeterminate]="percent() === null" [style.width.%]="percent()"></div>
+        }
+      </div>
+    }
+    @if (jobs.list().length) {
+      @if (navigation.activityOpen()) {
+        <div class="max-h-[40vh] overflow-y-auto border-b border-line py-2">
+          <ul>
+            @for (job of sorted(); track job.id) {
+              <li appJobRow [job]="job"></li>
+            }
+          </ul>
+        </div>
+      }
+      <div class="flex min-h-11 items-center gap-2 px-6 py-1 text-[13px]">
+        @if (!current() && mood(); as mood) {
+          <app-icon
+            [name]="mood === 'bad' ? 'warning' : 'done'"
+            [class]="mood === 'bad' ? 'text-danger' : 'text-success'"
+          />
+        }
+        @if (failure(); as job) {
+          <p class="min-w-0 flex-1 break-words">{{ text() }}. {{ reason() }}.</p>
+          @if (retryable()) {
+            <button
+              type="button"
+              class="btn"
+              [attr.aria-label]="t().retryNamed(job.name)"
+              (click)="jobs.retry(job)"
+            >
+              {{ t().retry }}
+            </button>
+          }
+        } @else {
+          <p class="min-w-0 truncate tabular-nums">
+            {{ navigation.activityOpen() && current() ? t().activity : text() }}
+          </p>
+          <p class="flex-1 truncate text-muted">
+            @if (current() && waiting()) {
+              {{ t().moreWaiting(waiting()) }}
+            }
+          </p>
+          @if (!navigation.activityOpen() && !current() && mood() === 'bad') {
+            <button
+              type="button"
+              class="btn"
+              (click)="navigation.activityOpen.set(true); toggle.focus()"
+            >
+              {{ t().showReasons }}
+            </button>
+          }
+        }
+        @if (!navigation.activityOpen() && cancellable(); as job) {
+          <button
+            type="button"
+            class="btn btn-quiet"
+            [attr.aria-label]="t().cancelNamed(job.name)"
+            (click)="jobs.cancel(job)"
+          >
+            {{ t().cancel }}
+          </button>
+        }
+        @if (!navigation.activityOpen() && hanging(); as job) {
+          <button
+            type="button"
+            class="btn btn-quiet"
+            [title]="t().takesLong"
+            (click)="jobs.stopWaiting(job)"
+          >
+            {{ t().stopWaiting }}
+          </button>
+        }
+        @if (navigation.activityOpen() && jobs.cancellable().length) {
+          <button type="button" class="btn" (click)="jobs.cancelAll()">{{ t().cancelAll }}</button>
+        }
+        @if (
+          !jobs.busy() ||
+          (navigation.activityOpen() && jobs.unfinished().length < jobs.list().length)
+        ) {
+          <button
+            type="button"
+            class="btn btn-quiet"
+            [attr.title]="failure() ? t().clearFinished : null"
+            (click)="clear()"
+          >
+            @if (failure()) {
+              <app-icon name="close" [size]="14" class="@min-[700px]:hidden" />
+              <span class="@max-[700px]:sr-only">{{ t().clearFinished }}</span>
+            } @else {
+              {{ t().clearFinished }}
+            }
+          </button>
+        }
+        <button
+          #toggle
+          type="button"
+          class="btn btn-quiet btn-icon"
+          [attr.aria-expanded]="navigation.activityOpen()"
+          [attr.aria-label]="navigation.activityOpen() ? t().hideActivity : t().showActivity"
+          [title]="navigation.activityOpen() ? t().hideActivity : t().showActivity"
+          (click)="navigation.activityOpen.set(!navigation.activityOpen())"
+        >
+          <app-icon [name]="navigation.activityOpen() ? 'down' : 'up'" />
+        </button>
+      </div>
+    }
+    @if (restart(); as text) {
+      <p class="flex gap-2 border-line px-6 py-2 text-[13px]" [class.border-t]="jobs.list().length">
+        <app-icon name="refresh" class="pt-0.5 text-muted" />{{ text }}
+      </p>
+    }
+  </section>
+}

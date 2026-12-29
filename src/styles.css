@@ -1,0 +1,605 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-*: initial;
+  --breakpoint-*: initial;
+  --breakpoint-roomy: 820px;
+  --breakpoint-beside: 960px;
+  --breakpoint-wide: 1400px;
+  --radius-*: initial;
+  --radius-control: 4px;
+  --radius-card: 6px;
+  --shadow-*: initial;
+  --shadow-flyout: 0 8px 20px rgb(0 0 0 / 0.16);
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+}
+
+@theme inline {
+  --color-chrome: var(--chrome);
+  --color-content: var(--content);
+  --color-card: var(--card);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-strong: var(--strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-text: var(--accent-text);
+  --color-danger: var(--danger);
+  --color-danger-surface: var(--danger-surface);
+  --color-success: var(--success);
+}
+
+:root {
+  color-scheme: light dark;
+  --chrome: #f3f3f3;
+  --content: #fafafa;
+  --card: #ffffff;
+  --hover: #f4f4f4;
+  --line: #e4e4e4;
+  --strong: #cdcdcd;
+  --ink: #1b1b1b;
+  --muted: #5d5d5d;
+  --danger: #b8261a;
+  --danger-surface: #fdf1f0;
+  --success: #0f730f;
+  --accent: var(--accent-light, #005fb8);
+  --on-accent: var(--on-accent-light, #ffffff);
+  --accent-text: var(--accent-text-light, #005fb8);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --chrome: #1f1f1f;
+    --content: #262626;
+    --card: #2d2d2d;
+    --hover: #353535;
+    --line: #3b3b3b;
+    --strong: #555555;
+    --ink: #f4f4f4;
+    --muted: #b9b9b9;
+    --danger: #ff9c94;
+    --danger-surface: #3a2827;
+    --success: #7dce72;
+    --accent: var(--accent-dark, #60cdff);
+    --on-accent: var(--on-accent-dark, #000000);
+    --accent-text: var(--accent-text-dark, #60cdff);
+  }
+}
+
+@layer base {
+  html,
+  body,
+  app-root {
+    height: 100%;
+  }
+
+  body {
+    overflow: hidden;
+    background: var(--chrome);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 20px;
+    cursor: default;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--strong) transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+  }
+
+  h1 {
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 600;
+  }
+
+  h2 {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+
+  dialog {
+    margin: auto;
+    width: min(440px, calc(100vw - 48px));
+    max-height: calc(100vh - 48px);
+    border: 1px solid var(--strong);
+    border-radius: 8px;
+    background: var(--card);
+    color: inherit;
+    box-shadow: var(--shadow-flyout);
+  }
+
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+    animation: rise 140ms ease-out;
+  }
+
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.35);
+    animation: appear 140ms ease-out;
+  }
+}
+
+@layer components {
+  .page {
+    width: 100%;
+    max-width: 1280px;
+    margin-inline: auto;
+  }
+
+  .btn {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--strong);
+    border-radius: 4px;
+    background: var(--card);
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--hover);
+    }
+
+    &:active {
+      color: var(--muted);
+    }
+
+    &:disabled {
+      border-color: var(--line);
+      background: transparent;
+      color: var(--muted);
+    }
+  }
+
+  /* The same width for "Install", "Update" and "Installed", so they line up in a list. */
+  .btn-action {
+    min-width: 84px;
+
+    :lang(de) & {
+      min-width: 106px;
+    }
+  }
+
+  .btn-primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+
+    &:hover {
+      background: color-mix(in srgb, var(--accent) 90%, var(--ink));
+    }
+
+    &:active {
+      background: color-mix(in srgb, var(--accent) 80%, var(--ink));
+      color: var(--on-accent);
+    }
+
+    &:disabled {
+      border-color: var(--line);
+      background: transparent;
+      color: var(--muted);
+    }
+  }
+
+  .btn-danger {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--card);
+    font-weight: 600;
+
+    &:hover {
+      background: color-mix(in srgb, var(--danger) 88%, var(--ink));
+    }
+
+    &:active {
+      color: var(--card);
+    }
+  }
+
+  .btn-quiet {
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+
+    &:hover {
+      background: color-mix(in srgb, var(--ink) 7%, transparent);
+      color: var(--ink);
+    }
+
+    &:disabled {
+      border-color: transparent;
+    }
+  }
+
+  .btn-icon {
+    width: 30px;
+    padding: 0;
+  }
+
+  .nav-item {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 12px;
+    height: 36px;
+    padding: 0 11px;
+    border-radius: 4px;
+
+    &:hover,
+    &[aria-current] {
+      background: color-mix(in srgb, var(--ink) 6%, transparent);
+    }
+
+    &:disabled {
+      background: transparent;
+      color: var(--muted);
+    }
+
+    &[aria-current]::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      width: 3px;
+      height: 16px;
+      border-radius: 2px;
+      background: var(--accent);
+    }
+  }
+
+  .nav-text {
+    display: none;
+    min-width: 0;
+    flex: 1;
+    text-align: start;
+
+    @variant roomy {
+      display: block;
+    }
+  }
+
+  .badge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    min-width: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 600;
+    text-align: center;
+
+    @variant roomy {
+      position: static;
+      min-width: 20px;
+      padding: 0 6px;
+      border-radius: 10px;
+      font-size: 12px;
+      line-height: 20px;
+    }
+  }
+
+  .tile {
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .field {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-bottom-color: var(--muted);
+    border-radius: 4px;
+    background: var(--card);
+    user-select: text;
+    -webkit-user-select: text;
+
+    &::placeholder {
+      color: var(--muted);
+      opacity: 1;
+    }
+
+    &:focus {
+      outline: none;
+      border-bottom-color: var(--accent);
+      box-shadow: inset 0 -1px 0 var(--accent);
+    }
+
+    &::-webkit-search-cancel-button {
+      display: none;
+    }
+  }
+
+  .link {
+    border-radius: 2px;
+    color: var(--accent-text);
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .selectable {
+    cursor: text;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .list {
+    display: grid;
+    overflow: hidden;
+    gap: 1px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--line);
+  }
+
+  .row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    height: 52px;
+    padding: 0 12px;
+    background: var(--card);
+    content-visibility: auto;
+    contain-intrinsic-size: auto 52px;
+
+    &:hover {
+      background: var(--hover);
+    }
+
+    &[aria-current] {
+      background: color-mix(in srgb, var(--accent) 12%, var(--card));
+    }
+  }
+
+  .row.dimmed {
+    > :not(.row-actions) {
+      --ink: var(--muted);
+      color: var(--ink);
+    }
+
+    > app-app-icon {
+      opacity: 0.5;
+    }
+  }
+
+  /* The name is the button; its click area is the whole row. */
+  .row-button {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+    }
+
+    &:focus-visible {
+      outline: none;
+
+      &::after {
+        outline: 2px solid var(--ink);
+        outline-offset: -3px;
+        border-radius: 6px;
+      }
+    }
+  }
+
+  .row-actions {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 8px 12px;
+    font-size: 13px;
+    line-height: 18px;
+
+    > dt {
+      color: var(--muted);
+    }
+
+    > dd {
+      cursor: text;
+      user-select: text;
+      -webkit-user-select: text;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .skeleton {
+    display: inline-block;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+    animation: breathe 1.4s ease-in-out infinite alternate;
+  }
+
+  .progress {
+    overflow: hidden;
+    height: 3px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--ink) 14%, transparent);
+
+    > div {
+      height: 100%;
+      border-radius: inherit;
+      background: var(--accent);
+      transition: width 200ms linear;
+    }
+
+    > .indeterminate {
+      width: 30%;
+      animation: slide 1.4s ease-in-out infinite;
+    }
+  }
+
+  .menu {
+    position: fixed;
+    position-area: bottom span-left;
+    inset: auto;
+    min-width: 210px;
+    margin: 4px 0;
+    padding: 4px;
+    border: 1px solid var(--strong);
+    border-radius: 6px;
+    background: var(--card);
+    color: inherit;
+    box-shadow: var(--shadow-flyout);
+
+    > button {
+      display: flex;
+      width: 100%;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px;
+      border-radius: 4px;
+      text-align: start;
+
+      &:hover {
+        background: var(--hover);
+      }
+
+      &:focus-visible {
+        outline-offset: -2px;
+      }
+    }
+  }
+
+  .spin {
+    animation: spin 0.9s linear infinite;
+  }
+
+  .enter-panel {
+    animation: enter-panel 160ms ease-out;
+  }
+}
+
+@keyframes enter-panel {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes breathe {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Lists give up what is least important first: they get narrow with the window or beside the details. */
+.show-compact {
+  display: none;
+}
+
+@container (max-width: 700px) {
+  .hide-compact {
+    display: none;
+  }
+
+  .show-compact {
+    display: flex;
+  }
+}
+
+@container (max-width: 560px) {
+  .hide-tight {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .row[aria-current],
+  .nav-item[aria-current] {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+
+  .progress {
+    border: 1px solid CanvasText;
+
+    > div {
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+  }
+
+  .btn-primary {
+    border-color: Highlight;
+  }
+
+  .skeleton {
+    border: 1px solid GrayText;
+  }
+}
