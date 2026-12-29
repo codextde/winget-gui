@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, computed, inject, signal } from '@angular/core';
 import { IgnoreList } from '../core/ignore-list';
 import { Jobs } from '../core/jobs';
 import { Library } from '../core/library';
@@ -24,6 +24,7 @@ const UNDO_TIME = 6000;
 export class Updates {
   private readonly i18n = inject(I18n);
   private readonly staying = signal<ReadonlySet<string>>(new Set());
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private timer: ReturnType<typeof setTimeout> | undefined;
   protected readonly t = this.i18n.t;
   protected readonly jobs = inject(Jobs);
@@ -71,6 +72,10 @@ export class Updates {
 
   private tidyLater(): void {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.staying.set(new Set()), UNDO_TIME);
+    this.timer = setTimeout(() => {
+      // Rows only move while nobody is about to click one.
+      if (this.host.querySelector('.list:hover')) this.tidyLater();
+      else this.staying.set(new Set());
+    }, UNDO_TIME);
   }
 }

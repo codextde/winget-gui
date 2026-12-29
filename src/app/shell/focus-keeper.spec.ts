@@ -9,12 +9,14 @@ import { FocusKeeper } from './focus-keeper';
       <main>
         <h1 tabindex="-1">Apps</h1>
         @for (app of apps(); track app) {
-          <div class="row">
-            <button type="button">{{ app }}</button>
+          <div class="row" tabindex="-1" [id]="app">
+            @if (!running()) {
+              <button type="button">{{ app }}</button>
+            }
             <span>
               @if (busy() === app) {
                 <button type="button">Cancel {{ app }}</button>
-              } @else {
+              } @else if (!running()) {
                 <button type="button">Install {{ app }}</button>
               }
             </span>
@@ -27,6 +29,7 @@ import { FocusKeeper } from './focus-keeper';
 class Page {
   readonly apps = signal(['A', 'B', 'C']);
   readonly busy = signal('');
+  readonly running = signal(false);
 }
 
 describe('FocusKeeper', () => {
@@ -75,6 +78,16 @@ describe('FocusKeeper', () => {
     page.componentInstance.apps.set([]);
     await page.whenStable();
     expect(focused()).toBe('Apps');
+  });
+
+  it('stays in a row that lost its buttons', async () => {
+    page.componentInstance.busy.set('B');
+    await page.whenStable();
+    focus('Cancel B');
+    page.componentInstance.running.set(true);
+    page.componentInstance.busy.set('C');
+    await page.whenStable();
+    expect(document.activeElement?.id).toBe('B');
   });
 
   it('leaves the focus alone after a click beside everything', async () => {

@@ -83,11 +83,12 @@ export class FocusKeeper {
     if (!this.place || document.activeElement !== document.body) return;
     const { element, parents, neighbours, panel } = this.place;
     const row = parents.findIndex((parent) => parent.matches(ROW));
-    const inRow = parents.slice(0, row + 1);
-    const around = parents.slice(row + 1);
+    const here = row < 0 ? undefined : parents[row];
+    const places = !here ? parents : here.isConnected ? parents.slice(0, row + 1) : neighbours;
     const target = element.isConnected
       ? element
-      : (firstButton(row < 0 ? around : [...inRow, ...neighbours]) ??
+      : (firstButton(places) ??
+        (here?.isConnected && here.hasAttribute('tabindex') ? here : null) ??
         (panel?.isConnected ? panel : this.host.querySelector<HTMLElement>('main h1')));
     target?.focus({ preventScroll: true });
   }

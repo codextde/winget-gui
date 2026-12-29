@@ -24,7 +24,7 @@ const TONES: Partial<Record<Job['state'], string>> = {
 @Component({
   selector: 'li[appJobRow]',
   imports: [ErrorText, Icon, ProgressRing],
-  host: { class: 'flex items-start gap-3 px-6 py-1.5' },
+  host: { class: 'flex items-start gap-3 px-6 py-1.5', tabindex: '-1' },
   template: `
     <span class="flex h-[30px] w-4 items-center" [class]="tone()">
       @if (icon(); as name) {

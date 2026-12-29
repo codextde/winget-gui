@@ -557,7 +557,7 @@ fn arrived(request: &JobRequest, started: &Started, control: &Control, limit: Du
             .and_then(|winget| winget.installed_package(&request.id));
         let there = found
             .ok()
-            .map(|package| shows(request, started.version.as_deref(), package.as_ref().map(installed_version)));
+            .and_then(|package| shows(request, started.version.as_deref(), package.as_ref().map(installed_version)));
         if there == Some(true) || begin.elapsed() > limit || control.wish() == Wish::StopWaiting {
             return there;
         }
@@ -566,16 +566,17 @@ fn arrived(request: &JobRequest, started: &Started, control: &Control, limit: Du
 }
 
 /// `now` is `None` without the app and `Some(None)` when it doesn't tell its version.
-fn shows(request: &JobRequest, before: Option<&str>, now: Option<Option<String>>) -> bool {
+fn shows(request: &JobRequest, before: Option<&str>, now: Option<Option<String>>) -> Option<bool> {
     let Some(now) = now else {
-        return request.kind == JobKind::Uninstall;
+        // Between the old and the new version there may be none.
+        return (request.kind != JobKind::Upgrade).then_some(request.kind == JobKind::Uninstall);
     };
-    let Some(now) = now.as_deref() else { return false };
-    match request.kind {
+    let Some(now) = now.as_deref() else { return Some(false) };
+    Some(match request.kind {
         // Runtimes come in several versions under one id.
         JobKind::Uninstall => before.is_some_and(|before| before != now),
         _ => before != Some(now) || request.version.as_deref() == Some(now),
-    }
+    })
 }
 
 fn open(reference: &PackageCatalogReference) -> Answer<PackageCatalog> {
@@ -794,16 +795,17 @@ mod tests {
             shows(&request, before, now.map(|version| version.map(Into::into)))
         };
         let (old, new) = (Some("1.0"), Some("2.0"));
-        assert!(shows(JobKind::Upgrade, None, old, Some(new)));
-        assert!(!shows(JobKind::Upgrade, None, old, Some(old)));
-        assert!(!shows(JobKind::Upgrade, None, old, Some(None)));
-        assert!(shows(JobKind::Install, None, None, Some(new)));
-        assert!(shows(JobKind::Install, old, old, Some(old)));
-        assert!(!shows(JobKind::Install, None, None, None));
-        assert!(shows(JobKind::Uninstall, None, old, None));
-        assert!(!shows(JobKind::Uninstall, None, old, Some(old)));
-        assert!(shows(JobKind::Uninstall, None, old, Some(new)));
-        assert!(!shows(JobKind::Uninstall, None, None, Some(None)));
+        assert_eq!(shows(JobKind::Upgrade, None, old, Some(new)), Some(true));
+        assert_eq!(shows(JobKind::Upgrade, None, old, Some(old)), Some(false));
+        assert_eq!(shows(JobKind::Upgrade, None, old, Some(None)), Some(false));
+        assert_eq!(shows(JobKind::Install, None, None, Some(new)), Some(true));
+        assert_eq!(shows(JobKind::Install, old, old, Some(old)), Some(true));
+        assert_eq!(shows(JobKind::Install, None, None, None), Some(false));
+        assert_eq!(shows(JobKind::Upgrade, None, old, None), None);
+        assert_eq!(shows(JobKind::Uninstall, None, old, None), Some(true));
+        assert_eq!(shows(JobKind::Uninstall, None, old, Some(old)), Some(false));
+        assert_eq!(shows(JobKind::Uninstall, None, old, Some(new)), Some(true));
+        assert_eq!(shows(JobKind::Uninstall, None, None, Some(None)), Some(false));
     }
 
     #[test]
