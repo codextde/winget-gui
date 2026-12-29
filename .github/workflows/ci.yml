@@ -5,11 +5,6 @@ on:
   push:
     branches: [main]
   workflow_call:
-    inputs:
-      live:
-        description: Also install and remove real packages with winget
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -63,8 +58,8 @@ jobs:
       - run: cargo test
       # winget is there but not registered for the runner's user, just like on a fresh Windows.
       - name: Set up winget
-        if: inputs.live != false
+        if: github.ref_type != 'tag'
         run: cargo test sets_up -- --ignored --nocapture
       - name: Tests against the real winget
-        if: inputs.live != false
+        if: github.ref_type != 'tag'
         run: cargo test -- --ignored --nocapture --test-threads=1 --skip sets_up
