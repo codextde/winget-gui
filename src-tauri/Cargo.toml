@@ -1,6 +1,6 @@
 [package]
 name = "winget-gui"
-version = "1.0.0"
+version = "1.0.1"
 description = "A small, fast interface for winget, the Windows Package Manager"
 authors = ["Codext GmbH"]
 license = "MIT"

@@ -15,7 +15,7 @@ use windows_future::{AsyncOperationProgressHandler, AsyncStatus, IAsyncOperation
 use crate::classify::is_system;
 use crate::error::{AppError, ErrorCode, Outcome, connection_lost};
 use crate::icons::IconSource;
-use crate::model::{Details, InstalledApp, JobKind, JobRequest, Scope, SearchHit, SearchResult};
+use crate::model::{Details, InstalledApp, JobKind, JobRequest, OURSELVES, Scope, SearchHit, SearchResult};
 use crate::queue::{Control, Finished, Progress, Wish};
 use crate::{list, rank};
 
@@ -645,7 +645,7 @@ fn installed_app(package: &CatalogPackage, sources: &[Source], complete: &Atomic
     )?;
     let newer = or_incomplete(package.IsUpdateAvailable(), complete)?.unwrap_or(false);
     // An app that doesn't tell its version would be offered the same update again and again.
-    let update = if newer && version.is_some() {
+    let update = if newer && version.is_some() && id != OURSELVES {
         or_incomplete(package.DefaultInstallVersion().and_then(|newest| newest.Version()), complete)?
     } else {
         None

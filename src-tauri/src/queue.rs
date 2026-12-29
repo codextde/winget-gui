@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::error::{AppError, Outcome};
-use crate::model::{Job, JobRequest, JobState};
+use crate::model::{Job, JobRequest, JobState, OURSELVES};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -173,7 +173,11 @@ impl Queue {
     fn next(&self) -> (u32, JobRequest, Arc<AtomicU8>) {
         let mut state = self.lock();
         loop {
-            if let Some(index) = state.jobs.iter().position(|job| job.state == JobState::Queued) {
+            let queued = |job: &Job| job.state == JobState::Queued;
+            let others = |job: &Job| queued(job) && job.request.id != OURSELVES;
+            // Our own installer closes this app, so it has to wait for everyone else.
+            let first = state.jobs.iter().position(others);
+            if let Some(index) = first.or_else(|| state.jobs.iter().position(queued)) {
                 state.wish = Arc::default();
                 state.last_report = None;
                 let wish = state.wish.clone();
@@ -316,6 +320,19 @@ mod tests {
             }
         };
         (Queue::start(Box::new(run), Box::new(|_| {})), open)
+    }
+
+    #[test]
+    fn our_own_installer_runs_last() {
+        let (queue, open) = gated();
+        queue.enqueue(vec![request("a"), request(OURSELVES), request("b")]);
+        open.send(()).unwrap();
+        let jobs = wait(&queue, |jobs| jobs[2].state == JobState::Downloading);
+        assert_eq!(jobs[1].state, JobState::Queued);
+        open.send(()).unwrap();
+        wait(&queue, |jobs| jobs[1].state == JobState::Downloading);
+        open.send(()).unwrap();
+        wait(&queue, |jobs| jobs.iter().all(|job| job.state == JobState::Done));
     }
 
     #[test]

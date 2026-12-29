@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+/// This app in winget's catalog. It updates itself, and its installer closes it: the jobs after it would never run.
+pub const OURSELVES: &str = "Codext.WingetGUI";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WingetState {
