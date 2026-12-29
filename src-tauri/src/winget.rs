@@ -27,7 +27,7 @@ mod api {
 use api::*;
 
 /// This app in winget's catalog. It updates itself, and its installer closes it: the jobs after it would never run.
-const OURSELVES: &str = "Codext.WingetGUI";
+pub const OURSELVES: &str = "Codext.WingetGUI";
 /// The community catalog every winget knows.
 const COMMUNITY: &str = "winget";
 const SEARCH_WINDOW: u32 = 300;
