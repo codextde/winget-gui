@@ -1,7 +1,8 @@
 name: Release
 
 # scripts/bump-version.sh 1.0.1, commit, then: git tag v1.0.1 && git push origin HEAD v1.0.1
-# Builds and signs the installers for x64 and arm64 and publishes them only when everything went well.
+# Builds and signs the installers for x64 and arm64 and puts them into a draft. Try it, then publish the draft on GitHub:
+# from then on people download it and installed apps update themselves.
 
 on:
   push:
@@ -122,8 +123,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
-    name: Publish
+  draft:
+    name: Draft the release
     needs: [check, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -167,4 +168,4 @@ jobs:
         with:
           subject-path: dist-release/*
 
-      - run: gh release create "$TAG" dist-release/* --verify-tag --title "Winget GUI ${TAG#v}" --notes-file notes.md
+      - run: gh release create "$TAG" dist-release/* --draft --verify-tag --title "Winget GUI ${TAG#v}" --notes-file notes.md

@@ -45,8 +45,9 @@ LC_ALL=en_US.UTF-8 PATH=/opt/homebrew/opt/llvm/bin:$PATH pnpm tauri build --runn
 1. Describe the changes in `CHANGELOG.md` under `## 1.0.1 (date)`.
 2. `scripts/bump-version.sh 1.0.1`, commit, merge.
 3. `git tag v1.0.1 && git push origin v1.0.1`
+4. Try the installers of the draft release, then publish it.
 
-The release workflow tests, builds and signs both installers and publishes them with the feed the installed apps update
+The release workflow tests, builds and signs both installers and drafts a release with the feed the installed apps update
 from. The secrets live in the `release` environment, which only `v*` tags may use: `TAURI_SIGNING_PRIVATE_KEY` and
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` for the updates, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`,
 `WINDOWS_SIGNING_ENDPOINT`, `WINDOWS_SIGNING_ACCOUNT` and `WINDOWS_SIGNING_PROFILE` for the Windows signature (Azure
