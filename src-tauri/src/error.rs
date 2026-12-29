@@ -130,7 +130,7 @@ fn classify(hresult: u32) -> ErrorCode {
 fn classify_exit(code: u32) -> ErrorCode {
     use ErrorCode::*;
     match code {
-        5 | 740 | 1925 => NeedsAdmin,
+        5 | 740 | 1730 | 1925 => NeedsAdmin,
         112 => DiskFull,
         1618 => OtherInstallRunning,
         1625 | 1643 => BlockedByPolicy,

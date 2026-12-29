@@ -240,7 +240,7 @@ export const en = {
     },
     missing_dependency: {
       title: 'A component this app needs couldn’t be installed',
-      advice: 'Try again. If it keeps failing, the log names the missing component.',
+      advice: 'Try again. If it keeps failing, the publisher’s website says what the app needs.',
     },
     not_found: {
       title: 'winget can’t find the app',
@@ -252,7 +252,7 @@ export const en = {
     },
     installer_failed: {
       title: 'The app’s own installer reported an error',
-      advice: 'Try again. If it keeps failing, look into the log or ask the publisher.',
+      advice: 'Try again. If it keeps failing, ask the publisher.',
     },
     winget_missing: {
       title: 'winget doesn’t respond',

@@ -105,6 +105,14 @@ describe('Library and Jobs', () => {
     expect(jobs.stateOf('New.App').kind).toBe('installed');
   });
 
+  it('shows a failure right away, while the list is read again', () => {
+    const jobs = TestBed.inject(Jobs);
+    backend.emit([job('working')]);
+    backend.emit([job('failed')]);
+    expect(backend.answers).toHaveLength(1);
+    expect(jobs.stateOf('New.App').kind).not.toBe('busy');
+  });
+
   it('reads again after a job cancelled on the way, but not after one that only waited', () => {
     const jobs = TestBed.inject(Jobs);
     backend.emit([job('queued')]);

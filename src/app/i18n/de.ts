@@ -241,7 +241,8 @@ export const de: Dictionary = {
     },
     missing_dependency: {
       title: 'Eine nötige Komponente konnte nicht installiert werden',
-      advice: 'Versuch es nochmal. Klappt es weiter nicht, steht im Protokoll, welche fehlt.',
+      advice:
+        'Versuch es nochmal. Klappt es weiter nicht, steht auf der Website des Herstellers, was die App braucht.',
     },
     not_found: {
       title: 'winget findet die App nicht',
@@ -253,8 +254,7 @@ export const de: Dictionary = {
     },
     installer_failed: {
       title: 'Der Installer der App hat einen Fehler gemeldet',
-      advice:
-        'Versuch es nochmal. Klappt es weiter nicht, sieh ins Protokoll oder frag den Hersteller.',
+      advice: 'Versuch es nochmal. Klappt es weiter nicht, frag den Hersteller.',
     },
     winget_missing: {
       title: 'winget antwortet nicht',

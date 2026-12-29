@@ -113,18 +113,17 @@ export class Jobs {
       (job) => isFinished(job) && (running.has(job.jobId) || !known.has(job.jobId)),
     );
     // Even a cancelled job may have removed the old version before it asked for administrator rights.
-    const changed = ended
-      .filter((job) => job.state !== 'cancelled' || !waiting.has(job.jobId))
-      .map((job) => job.jobId);
+    const changed = ended.some((job) => job.state !== 'cancelled' || !waiting.has(job.jobId));
+    const done = ended.filter((job) => job.state === 'done').map((job) => job.jobId);
 
-    if (changed.length) this.settling.update((ids) => new Set([...ids, ...changed]));
+    if (done.length) this.settling.update((ids) => new Set([...ids, ...done]));
     this.list.set(jobs);
     this.watch(jobs.find((job) => job.state === 'working'));
     ended.forEach((job) => this.announce(job));
 
-    if (changed.length) {
+    if (changed) {
       void this.library.load().then(() => {
-        this.settling.update((ids) => new Set([...ids].filter((id) => !changed.includes(id))));
+        this.settling.update((ids) => new Set([...ids].filter((id) => !done.includes(id))));
       });
     }
   }

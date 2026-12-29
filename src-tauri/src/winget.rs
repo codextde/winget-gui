@@ -344,11 +344,12 @@ impl Winget {
             JobKind::Install => self.package(&request.id, Some(request.catalog.as_deref().unwrap_or(COMMUNITY)))?,
             _ => self.package(&request.id, None)?,
         };
+        // The install mode stays winget's default, which shows progress at most. "Silent" sounds right, but then Windows
+        // Installer packages can't ask for administrator rights and fail with 1603.
         *before = package.InstalledVersion().ok().and_then(|installed| text(installed.Version()));
 
         if request.kind == JobKind::Uninstall {
             let options: UninstallOptions = create(&UNINSTALL_OPTIONS)?;
-            options.SetPackageUninstallMode(PackageUninstallMode::Silent)?;
             options.SetLogOutputPath(log)?;
             let operation = self.manager.UninstallPackageAsync(&package, &options)?;
             let result = wait(&operation, Duration::MAX, || control.wish() == Wish::StopWaiting)?;
@@ -362,7 +363,6 @@ impl Winget {
         }
 
         let options: InstallOptions = create(&INSTALL_OPTIONS)?;
-        options.SetPackageInstallMode(PackageInstallMode::Silent)?;
         options.SetAcceptPackageAgreements(true)?;
         options.SetLogOutputPath(log)?;
         if let Some(wanted) = &request.version {
