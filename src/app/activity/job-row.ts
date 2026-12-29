@@ -26,7 +26,7 @@ const TONES: Partial<Record<Job['state'], string>> = {
   imports: [ErrorText, Icon, ProgressRing],
   host: { class: 'flex items-start gap-3 px-6 py-1.5' },
   template: `
-    <span class="flex h-[30px] w-4 items-center" [class]="tones[job().state] ?? 'text-muted'">
+    <span class="flex h-[30px] w-4 items-center" [class]="tone()">
       @if (icon(); as name) {
         <app-icon [name]="name" />
       } @else {
@@ -39,6 +39,9 @@ const TONES: Partial<Record<Job['state'], string>> = {
       </p>
       @if (job().state === 'failed') {
         <app-error-text class="mt-0.5" [error]="job().error ?? { code: 'unknown', detail: null }" />
+      }
+      @if (job().unchanged) {
+        <p class="text-muted">{{ t().unchangedHint }}</p>
       }
       @if (hanging()) {
         <p class="text-muted">{{ t().takesLong }}</p>
@@ -79,10 +82,14 @@ export class JobRow {
   private readonly i18n = inject(I18n);
   protected readonly t = this.i18n.t;
   protected readonly jobs = inject(Jobs);
-  protected readonly tones = TONES;
   readonly job = input.required<Job>();
 
-  protected readonly icon = computed(() => ICONS[this.job().state]);
+  protected readonly icon = computed(() =>
+    this.job().unchanged ? 'warning' : ICONS[this.job().state],
+  );
+  protected readonly tone = computed(
+    () => (!this.job().unchanged && TONES[this.job().state]) || 'text-muted',
+  );
   protected readonly value = computed(() => fraction(this.job()));
   protected readonly text = computed(() => jobText(this.job(), this.t(), this.i18n.region()));
   protected readonly cancellable = computed(() => canCancel(this.job()));

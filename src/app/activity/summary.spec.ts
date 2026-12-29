@@ -15,6 +15,7 @@ const jobs = (...states: Job['state'][]): Job[] =>
     bytesTotal: null,
     error: null,
     reboot: false,
+    unchanged: false,
     hasLog: false,
   }));
 
@@ -37,5 +38,12 @@ describe('the result of the queue', () => {
     const several = jobs('failed', 'done', 'failed');
     expect(onlyFailure(several)).toBeNull();
     expect(resultText(several, en, 'en-US')).toBe('2 of 3 tasks failed');
+  });
+
+  it('does not call an update without effect a success', () => {
+    const [first, ...others] = jobs('done', 'done');
+    const list = [{ ...first, unchanged: true }, ...others];
+    expect(resultMood(list)).toBe('bad');
+    expect(resultText(list, en, 'en-US')).toBe('App 0: Windows still lists the old version');
   });
 });

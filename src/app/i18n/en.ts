@@ -174,6 +174,9 @@ export const en = {
     upgrade: (name) => `${name} couldn’t be updated`,
     uninstall: (name) => `${name} couldn’t be uninstalled`,
   } as ByKind,
+  unchanged: (name: string) => `${name}: Windows still lists the old version`,
+  unchangedHint:
+    'The installer reported no error. Some apps finish when they start next. If this update keeps coming back, ignore updates for this app.',
   wasCancelled: (name: string) => `${name}: cancelled`,
   allDone: (n: number) => `${count(n, 'task', 'tasks')} finished`,
   allCancelled: 'Cancelled',

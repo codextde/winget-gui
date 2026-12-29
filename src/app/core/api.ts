@@ -128,6 +128,8 @@ export interface Job extends JobRequest {
   error: AppError | null;
   /** Windows has to restart to finish. */
   reboot: boolean;
+  /** Done without an error, but Windows still lists the old version. */
+  unchanged: boolean;
   hasLog: boolean;
 }
 

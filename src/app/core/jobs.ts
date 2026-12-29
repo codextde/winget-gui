@@ -162,7 +162,7 @@ export class Jobs {
   private announce(job: Job): void {
     const t = this.i18n.t();
     if (job.state === 'done') {
-      const done = t.done[job.kind](job.name);
+      const done = job.unchanged ? t.unchanged(job.name) : t.done[job.kind](job.name);
       this.notices.announcement.set(job.reboot ? `${done}. ${t.restartNeeded(job.name)}` : done);
     } else if (job.state === 'cancelled') {
       this.notices.announcement.set(t.wasCancelled(job.name));

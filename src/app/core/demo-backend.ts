@@ -32,7 +32,7 @@ const lines = (text: string) =>
 /**
  * Plays winget inside a normal browser. The address picks the situation: `?state=missing|blocked`,
  * `?lang=de`, `?updates=none`, `?fail=installed`, `?incomplete` (winget couldn't look for all updates), `?slow`,
- * `?hang` (an installer that never ends), `?release` (a newer Winget GUI), `?accent=c42b1c`; `dispatchEvent(new Event('demo-close'))` plays the closing window.
+ * `?hang` (an installer that never ends), `?unchanged` (updates without effect), `?release` (a newer Winget GUI), `?accent=c42b1c`; `dispatchEvent(new Event('demo-close'))` plays the closing window.
  */
 export class DemoBackend extends Backend {
   private readonly catalog = lines(CATALOG).map(([id, name, version]) => ({ id, name, version }));
@@ -187,6 +187,7 @@ export class DemoBackend extends Backend {
         bytesTotal: null,
         error: null,
         reboot: false,
+        unchanged: false,
         hasLog: false,
       });
     }
@@ -292,6 +293,10 @@ export class DemoBackend extends Backend {
     await this.wait(1800);
     if (this.stateOf(jobId) !== 'working') return;
 
+    if (kind === 'upgrade' && this.options.has('unchanged')) {
+      this.change(jobId, { state: 'done', unchanged: true });
+      return;
+    }
     const app = this.apps.find((entry) => entry.id === id);
     if (kind === 'uninstall') {
       this.apps = this.apps.filter((entry) => entry.id !== id);

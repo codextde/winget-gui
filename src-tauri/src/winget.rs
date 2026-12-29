@@ -520,12 +520,11 @@ pub fn run(request: &JobRequest, control: &Control, log: PathBuf) -> Finished {
         (Ok(Outcome::Done { reboot }), Some(started)) => {
             // winget is done as soon as the process it started is. Uninstallers often leave a copy of themselves to do
             // the work, and winget's own list needs a moment too.
-            let limit = if request.kind == JobKind::Uninstall { 30 } else { 10 };
-            let arrived = arrived(request, started, control, Duration::from_secs(limit));
-            if request.kind == JobKind::Uninstall && arrived == Some(false) && !reboot {
-                Outcome::Failed(AppError::new(ErrorCode::StillInstalled))
-            } else {
-                Outcome::Done { reboot }
+            let limit = if request.kind == JobKind::Install { 10 } else { 30 };
+            match (request.kind, arrived(request, started, control, Duration::from_secs(limit))) {
+                (JobKind::Uninstall, Some(false)) if !reboot => Outcome::Failed(AppError::new(ErrorCode::StillInstalled)),
+                (JobKind::Upgrade, Some(false)) if !reboot && started.version.is_some() => Outcome::Unchanged,
+                _ => Outcome::Done { reboot },
             }
         }
         (Ok(outcome), _) => outcome,

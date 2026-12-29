@@ -144,6 +144,8 @@ pub struct Job {
     pub bytes_total: Option<u64>,
     pub error: Option<crate::error::AppError>,
     pub reboot: bool,
+    /// Done, but Windows still lists the old version.
+    pub unchanged: bool,
     pub has_log: bool,
     #[serde(skip)]
     pub log: Option<std::path::PathBuf>,

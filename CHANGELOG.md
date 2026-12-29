@@ -21,6 +21,7 @@ Fixed
 
 - The window of 0.1.7 had no design at all: its own security policy blocked the stylesheet
 - "Package updated" and "Package uninstalled" appeared even when it failed. Errors now say what happened and what to do
+- An update without effect is not called a success: Winget GUI looks which version Windows lists afterwards
 - "Update" was offered for every installed app, and the version shown was the one in the catalog, not the installed one
 - Apps with a long name, an umlaut or an id like `ARP\Machine\X64\{…}` were shown wrong or could not be removed
 - Names and ids from the package list were passed to PowerShell as code

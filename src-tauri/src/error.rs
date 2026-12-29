@@ -57,7 +57,11 @@ impl AppError {
 /// How a finished installer ended, from winget's result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    Done { reboot: bool },
+    Done {
+        reboot: bool,
+    },
+    /// The installer reported no error, but Windows still lists the old version.
+    Unchanged,
     Cancelled,
     Failed(AppError),
 }

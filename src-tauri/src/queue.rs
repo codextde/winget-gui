@@ -218,6 +218,10 @@ impl Queue {
         job.has_log = finished.log.is_some();
         job.log = finished.log;
         match finished.outcome {
+            Outcome::Unchanged => {
+                job.state = JobState::Done;
+                job.unchanged = true;
+            }
             Outcome::Done { reboot } => {
                 job.state = JobState::Done;
                 job.reboot = reboot;
@@ -251,6 +255,7 @@ fn waiting(job_id: u32, request: JobRequest) -> Job {
         bytes_total: None,
         error: None,
         reboot: false,
+        unchanged: false,
         has_log: false,
         log: None,
     }

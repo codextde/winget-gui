@@ -24,6 +24,7 @@ const job = (state: JobState, change: Partial<Job> = {}): Job => ({
   bytesTotal: null,
   error: null,
   reboot: false,
+  unchanged: false,
   hasLog: false,
   ...change,
 });

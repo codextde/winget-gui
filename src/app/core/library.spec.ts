@@ -28,6 +28,7 @@ const job = (state: Job['state']): Job => ({
   bytesTotal: null,
   error: null,
   reboot: false,
+  unchanged: false,
   hasLog: false,
 });
 

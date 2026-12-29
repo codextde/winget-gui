@@ -174,6 +174,9 @@ export const de: Dictionary = {
     upgrade: (name) => `${name} konnte nicht aktualisiert werden`,
     uninstall: (name) => `${name} konnte nicht deinstalliert werden`,
   },
+  unchanged: (name) => `${name}: Windows führt noch die alte Version`,
+  unchangedHint:
+    'Das Installationsprogramm hat keinen Fehler gemeldet. Manche Apps werden erst beim nächsten Start fertig. Kommt das Update immer wieder, ignorier Updates für diese App.',
   wasCancelled: (name) => `${name}: abgebrochen`,
   allDone: (n) => `${count(n, 'Aufgabe', 'Aufgaben')} fertig`,
   allCancelled: 'Abgebrochen',

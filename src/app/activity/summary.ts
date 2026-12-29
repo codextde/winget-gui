@@ -18,7 +18,7 @@ export function jobText(job: Job, t: Dictionary, region: string): string {
     case 'working':
       return t.running[job.kind](job.name);
     case 'done':
-      return t.done[job.kind](job.name);
+      return job.unchanged ? t.unchanged(job.name) : t.done[job.kind](job.name);
     case 'failed':
       return t.failed[job.kind](job.name);
     case 'cancelled':
@@ -34,16 +34,22 @@ export function onlyFailure(jobs: readonly Job[]): Job | null {
 
 /** The line in the bar once nothing runs any more. */
 export function resultText(jobs: readonly Job[], t: Dictionary, region: string): string {
-  const single = jobs.length === 1 ? jobs[0] : onlyFailure(jobs);
+  const notable = jobs.filter(needsAttention);
+  const single =
+    jobs.length === 1 ? jobs[0] : notable.length === 1 ? notable[0] : onlyFailure(jobs);
   if (single) return jobText(single, t, region);
   const count = (state: Job['state']) => jobs.filter((job) => job.state === state).length;
   if (count('failed')) return t.someFailed(count('failed'), jobs.length);
   return count('done') ? t.allDone(count('done')) : t.allCancelled;
 }
 
+function needsAttention(job: Job): boolean {
+  return job.state === 'failed' || job.unchanged;
+}
+
 /** Cancelled is neither good nor bad news. */
 export function resultMood(jobs: readonly Job[]): 'bad' | 'good' | null {
-  if (jobs.some((job) => job.state === 'failed')) return 'bad';
+  if (jobs.some(needsAttention)) return 'bad';
   return jobs.some((job) => job.state === 'done') ? 'good' : null;
 }
 
@@ -56,7 +62,11 @@ const RANK: Record<Job['state'], number> = {
   cancelled: 3,
 };
 
+function rank(job: Job): number {
+  return job.unchanged ? RANK.failed : RANK[job.state];
+}
+
 /** What runs first, then what needs attention, what waits, and the latest results. */
 export function byRelevance(a: Job, b: Job): number {
-  return RANK[a.state] - RANK[b.state] || (isFinished(a) ? b.jobId - a.jobId : a.jobId - b.jobId);
+  return rank(a) - rank(b) || (isFinished(a) ? b.jobId - a.jobId : a.jobId - b.jobId);
 }
