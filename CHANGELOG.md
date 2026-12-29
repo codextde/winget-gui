@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Winget GUI no longer appears in its own list of updates, it updates itself
+
 ## 1.0.0 (2026-12-29)
 
 Winget GUI is rewritten. It talks to winget through the interface Microsoft's own tools use, instead of reading its

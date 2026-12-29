@@ -26,6 +26,8 @@ mod api {
 
 use api::*;
 
+/// This app in winget's catalog. It updates itself, and its installer closes it: the jobs after it would never run.
+const OURSELVES: &str = "Codext.WingetGUI";
 /// The community catalog every winget knows.
 const COMMUNITY: &str = "winget";
 const SEARCH_WINDOW: u32 = 300;
@@ -645,7 +647,7 @@ fn installed_app(package: &CatalogPackage, sources: &[Source], complete: &Atomic
     )?;
     let newer = or_incomplete(package.IsUpdateAvailable(), complete)?.unwrap_or(false);
     // An app that doesn't tell its version would be offered the same update again and again.
-    let update = if newer && version.is_some() {
+    let update = if newer && version.is_some() && id != OURSELVES {
         or_incomplete(package.DefaultInstallVersion().and_then(|newest| newest.Version()), complete)?
     } else {
         None
