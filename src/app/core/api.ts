@@ -47,6 +47,11 @@ export interface Installed {
   complete: boolean;
 }
 
+export interface Exported {
+  /** False when apps may be missing in the file. */
+  complete: boolean;
+}
+
 export interface Details {
   id: string;
   name: string;
@@ -165,17 +170,16 @@ export abstract class Backend {
   abstract jobs(): Promise<Job[]>;
   /** One job runs at a time, the rest waits. A package that is already waiting or running is not added twice. */
   abstract enqueue(requests: JobRequest[]): Promise<void>;
-  /**
-   * Takes back a waiting job or stops a download. A running installer can't be stopped safely: for `working` jobs the
-   * queue only stops waiting and goes on, the job ends as failed with `stopped_waiting`.
-   */
+  /** Takes back a waiting job or stops a download. Does nothing once the installer runs. */
   abstract cancel(jobId: number): Promise<void>;
+  /** Leaves a running installer alone and goes on with the next job. The job ends as failed with `stopped_waiting`. */
+  abstract stopWaiting(jobId: number): Promise<void>;
   abstract retry(jobId: number): Promise<void>;
   abstract clearFinished(): Promise<void>;
   abstract openLog(jobId: number): Promise<void>;
 
-  /** Asks where to save a list winget itself can import; false when the user closes the dialog. */
-  abstract exportList(): Promise<boolean>;
+  /** Asks where to save a list winget itself can import; null when the user closes the dialog. */
+  abstract exportList(): Promise<Exported | null>;
   /** Asks for such a list; null when the user closes the dialog. */
   abstract importList(): Promise<ImportPreview | null>;
 

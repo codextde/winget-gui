@@ -159,7 +159,7 @@ fn installs_updates_and_removes() {
     let find = || winget.installed().unwrap().0.into_iter().map(|(app, _)| app).find(|app| app.id == JQ);
     let app = find().expect("jq is listed");
     assert_eq!((app.version.as_ref(), app.update.as_ref()), (Some(&versions[1]), Some(&versions[0])));
-    assert!(winget.export().unwrap().ids().contains(&(JQ.into(), "winget".into())));
+    assert!(winget.export().unwrap().0.ids().contains(&(JQ.into(), "winget".into())));
 
     assert_eq!(run(job(JobKind::Upgrade, JQ, None), false).0.state, JobState::Done);
     assert_eq!(find().unwrap().version.as_ref(), Some(&versions[0]));

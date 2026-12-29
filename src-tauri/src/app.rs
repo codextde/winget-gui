@@ -13,7 +13,7 @@ use windows::Win32::System::Com::CoIncrementMTAUsage;
 
 use crate::error::{AppError, ErrorCode};
 use crate::icons::IconSource;
-use crate::model::{AppUpdate, Details, ImportPreview, Installed, Job, JobKind, JobRequest, SearchHit, SearchResult, Status, WingetState};
+use crate::model::{AppUpdate, Details, Exported, ImportPreview, Installed, Job, JobKind, JobRequest, SearchHit, SearchResult, Status, WingetState};
 use crate::queue::Queue;
 use crate::winget::{self, Winget};
 use crate::{list, setup, system};
@@ -70,6 +70,7 @@ pub fn run() {
             jobs,
             enqueue,
             cancel,
+            stop_waiting,
             retry,
             clear_finished,
             open_log,
@@ -207,6 +208,11 @@ fn cancel(queue: State<Queue>, job_id: u32) {
 }
 
 #[tauri::command]
+fn stop_waiting(queue: State<Queue>, job_id: u32) {
+    queue.stop_waiting(job_id);
+}
+
+#[tauri::command]
 fn retry(queue: State<Queue>, job_id: u32) {
     queue.retry(job_id);
 }
@@ -223,8 +229,8 @@ fn open_log(queue: State<Queue>, job_id: u32) -> Answer<()> {
 }
 
 #[tauri::command]
-async fn export_list(window: WebviewWindow) -> Answer<bool> {
-    let list = ask(|winget| winget.export()).await?;
+async fn export_list(window: WebviewWindow) -> Answer<Option<Exported>> {
+    let (list, complete) = ask(|winget| winget.export()).await?;
     let text = serde_json::to_string_pretty(&list).map_err(AppError::unknown)?;
     blocking(move || {
         let name = if system::locale().starts_with("de") {
@@ -233,9 +239,9 @@ async fn export_list(window: WebviewWindow) -> Answer<bool> {
             "My apps.json"
         };
         let dialog = window.dialog().file().set_parent(&window).add_filter("JSON", &["json"]).set_file_name(name);
-        let Some(file) = dialog.blocking_save_file() else { return Ok(false) };
+        let Some(file) = dialog.blocking_save_file() else { return Ok(None) };
         std::fs::write(file.into_path().map_err(AppError::unknown)?, text).map_err(AppError::unknown)?;
-        Ok(true)
+        Ok(Some(Exported { complete }))
     })
     .await
 }
@@ -249,7 +255,7 @@ async fn import_list(window: WebviewWindow) -> Answer<Option<ImportPreview>> {
         let list = list::read(&text).map_err(AppError::unknown)?;
 
         let winget = Winget::connect()?;
-        let installed: Vec<_> = winget.installed()?.0.into_iter().map(|(app, _)| app.id.to_lowercase()).collect();
+        let installed: Vec<_> = winget.installed_for_list()?.0.into_iter().map(|(app, _)| app.id.to_lowercase()).collect();
         let ids = list.ids();
         let (here, wanted): (Vec<_>, Vec<_>) = ids.into_iter().partition(|(id, _)| installed.contains(&id.to_lowercase()));
         let (mut missing, mut unknown) = (Vec::new(), Vec::new());

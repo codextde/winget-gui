@@ -119,7 +119,17 @@ fn from_microsoft(bundle: &Path) -> bool {
         let mut archive = zip::ZipArchive::new(File::open(bundle).ok()?).ok()?;
         std::io::read_to_string(archive.by_name("AppxMetadata/AppxBundleManifest.xml").ok()?).ok()
     };
-    manifest().is_some_and(|manifest| manifest.contains(&format!("Publisher=\"{MICROSOFT}\"")))
+    manifest().is_some_and(|manifest| publisher(&manifest) == Some(MICROSOFT))
+}
+
+fn publisher(manifest: &str) -> Option<&str> {
+    // The first tag could be inside a comment, where Windows doesn't see it.
+    let before = &manifest[..manifest.find("<Identity")?];
+    if before.contains("<!--") {
+        return None;
+    }
+    let identity = manifest[before.len()..].split_once('>')?.0;
+    identity.split_once(" Publisher=\"")?.1.split_once('"').map(|(publisher, _)| publisher)
 }
 
 async fn add(package: PathBuf, dependencies: Vec<PathBuf>, report: Arc<Report>) -> std::result::Result<(), AppError> {
@@ -264,5 +274,19 @@ mod tests {
             Some(("Microsoft.VCLibs.140.00.UWPDesktop", [14, 0, 33728, 0]))
         );
         assert_eq!(name_and_version("readme"), None);
+    }
+
+    #[test]
+    fn reads_the_publisher_only_where_windows_does() {
+        let identity = format!(r#"<Identity Name="Microsoft.DesktopAppInstaller" Publisher="{MICROSOFT}" Version="2026.1.2.0" />"#);
+        assert_eq!(publisher(&format!("<Bundle>{identity}</Bundle>")), Some(MICROSOFT));
+        assert_eq!(
+            publisher(&format!("<Bundle><!-- {identity} --><Identity Publisher=\"CN=Somebody\"/></Bundle>")),
+            None
+        );
+        assert_eq!(
+            publisher(&format!("<Bundle><Identity Publisher=\"CN=Somebody\"/>{identity}</Bundle>")),
+            Some("CN=Somebody")
+        );
     }
 }

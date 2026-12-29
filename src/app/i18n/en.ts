@@ -58,6 +58,8 @@ export const en = {
   exportList: 'Export app list…',
   importList: 'Import app list…',
   exported: 'The app list was saved.',
+  exportedPartly:
+    'The app list was saved, but winget couldn’t check every app. Some may be missing in it.',
   updatesAvailable: 'Updates available',
   otherApps: 'Other apps on this PC',
   allApps: 'Apps on this PC',

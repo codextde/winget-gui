@@ -34,12 +34,10 @@ const job = (state: Job['state']): Job => ({
 class FakeBackend {
   readonly answers: ((apps: InstalledApp[], complete?: boolean) => void)[] = [];
   emit: (jobs: Job[]) => void = () => undefined;
-  readonly cancelled: number[] = [];
   installed = () =>
     new Promise<Installed>((answer) =>
       this.answers.push((apps, complete = true) => answer({ apps, complete })),
     );
-  cancel = async (jobId: number) => void this.cancelled.push(jobId);
   icons = async () => ({});
   jobs = async (): Promise<Job[]> => [];
   onJobs = (handler: (jobs: Job[]) => void) => (this.emit = handler);
@@ -133,18 +131,14 @@ describe('Library and Jobs', () => {
     expect(library.complete()).toBe(false);
   });
 
-  it('lets go of a running installer only once it takes suspiciously long', () => {
+  it('notices an installer that takes suspiciously long', () => {
     vi.useFakeTimers();
     const jobs = TestBed.inject(Jobs);
     backend.emit([job('working')]);
-    jobs.cancel(job('working'));
-    expect(backend.cancelled).toEqual([]);
-
-    vi.advanceTimersByTime(3 * 60_000);
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(jobs.hanging()).toBeNull();
+    vi.advanceTimersByTime(60_000);
     expect(jobs.hanging()).toBe(1);
-    jobs.cancel(job('working'));
-    expect(backend.cancelled).toEqual([1]);
-
     backend.emit([job('failed')]);
     expect(jobs.hanging()).toBeNull();
     vi.useRealTimers();

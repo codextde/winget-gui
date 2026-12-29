@@ -117,7 +117,7 @@ impl Queue {
         self.0.wake.notify_all();
     }
 
-    /// Takes back a waiting job, stops a download, or stops waiting for an installer that hangs.
+    /// Takes back a waiting job or stops a download. Once the installer runs it is too late.
     pub fn cancel(&self, job_id: u32) {
         let mut state = self.lock();
         let Some(job) = state.jobs.iter_mut().find(|job| job.job_id == job_id) else {
@@ -126,10 +126,17 @@ impl Queue {
         match job.state {
             JobState::Queued => job.state = JobState::Cancelled,
             JobState::Downloading => return state.wish.store(Wish::Cancel as u8, Ordering::Relaxed),
-            JobState::Working => return state.wish.store(Wish::StopWaiting as u8, Ordering::Relaxed),
             _ => return,
         }
         self.publish(state);
+    }
+
+    /// Goes on with the next job while an installer that hangs is left alone.
+    pub fn stop_waiting(&self, job_id: u32) {
+        let state = self.lock();
+        if state.jobs.iter().any(|job| job.job_id == job_id && job.state == JobState::Working) {
+            state.wish.store(Wish::StopWaiting as u8, Ordering::Relaxed);
+        }
     }
 
     pub fn retry(&self, job_id: u32) {
@@ -365,9 +372,12 @@ mod tests {
         queue.enqueue(vec![request("a"), request("b")]);
         let jobs = wait(&queue, |jobs| jobs[0].state == JobState::Working);
         queue.cancel(jobs[0].job_id);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(queue.jobs()[0].state, JobState::Working);
+        queue.stop_waiting(jobs[0].job_id);
         let jobs = wait(&queue, |jobs| jobs[1].state == JobState::Working);
         assert_eq!(jobs[0].state, JobState::Failed);
-        queue.cancel(jobs[1].job_id);
+        queue.stop_waiting(jobs[1].job_id);
     }
 
     #[test]

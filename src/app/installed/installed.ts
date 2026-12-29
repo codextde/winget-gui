@@ -80,7 +80,7 @@ export class Installed {
   protected async exportList(): Promise<void> {
     await this.notices.watch(
       this.backend.exportList().then((saved) => {
-        if (saved) this.notices.tell(this.t().exported);
+        if (saved) this.notices.tell(saved.complete ? this.t().exported : this.t().exportedPartly);
       }),
     );
   }

@@ -77,8 +77,11 @@ export class Jobs {
   }
 
   cancel(job: Job): void {
-    if (!canCancel(job) && this.hanging() !== job.jobId) return;
-    void this.notices.watch(this.backend.cancel(job.jobId));
+    if (canCancel(job)) void this.notices.watch(this.backend.cancel(job.jobId));
+  }
+
+  stopWaiting(job: Job): void {
+    void this.notices.watch(this.backend.stopWaiting(job.jobId));
   }
 
   retry(job: Job): void {

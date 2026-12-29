@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::ERROR_CANCELLED;
+use windows::Win32::Foundation::{ERROR_CANCELLED, ERROR_FILE_NOT_FOUND};
 use windows::Win32::System::Com::{CLSCTX, CLSCTX_LOCAL_SERVER, CoCreateInstance};
 use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegOpenKeyExW};
 use windows::core::{GUID, HSTRING, IInspectable, Interface, Ref, Result};
@@ -63,11 +63,11 @@ fn create_as_administrator(class: &GUID) -> Result<IInspectable> {
 fn planted(class: &GUID) -> bool {
     let key = HSTRING::from(format!(r"Software\Classes\CLSID\{{{class:?}}}"));
     let mut handle = HKEY::default();
-    let found = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &key, None, KEY_READ, &mut handle) }.is_ok();
-    if found {
+    let opened = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &key, None, KEY_READ, &mut handle) };
+    if opened.is_ok() {
         _ = unsafe { RegCloseKey(handle) };
     }
-    found
+    opened != ERROR_FILE_NOT_FOUND
 }
 
 type Answer<T> = std::result::Result<T, AppError>;
@@ -273,11 +273,18 @@ impl Winget {
         package.ok_or(AppError::new(ErrorCode::NotFound))
     }
 
+    /// `None` only when winget is sure that the app isn't there.
     fn installed_package(&self, id: &str) -> Answer<Option<CatalogPackage>> {
-        match by_id(&self.local(&self.sources()?)?.0, id) {
-            Err(error) if error.code != ErrorCode::ConnectionLost => by_id(&self.only_local()?, id),
-            found => found,
-        }
+        let (catalog, reached) = self.local(&self.sources()?)?;
+        let failure = match by_id(&catalog, id) {
+            Ok(None) if !reached => AppError::new(ErrorCode::NoNetwork),
+            Err(error) if error.code != ErrorCode::ConnectionLost => error,
+            found => return found,
+        };
+        // Windows' own list has its own ids, so it knows nothing about an app it doesn't find under winget's.
+        let found = by_id(&self.only_local()?, id)?;
+        let from_windows = [r"ARP\", r"MSIX\"].iter().any(|prefix| id.starts_with(prefix));
+        if found.is_some() || from_windows { Ok(found) } else { Err(failure) }
     }
 
     pub fn details(&self, id: &str, catalog: Option<&str>, locale: &str) -> Answer<Details> {
@@ -338,19 +345,21 @@ impl Winget {
         Ok(details)
     }
 
-    /// `before` gets the version that was installed until now.
-    fn execute(&self, request: &JobRequest, control: &Control, log: &HSTRING, before: &mut Option<String>) -> Answer<Outcome> {
+    fn execute(&self, request: &JobRequest, control: &Control, log: &HSTRING, started: &mut Option<Started>) -> Answer<Outcome> {
         let package = match request.kind {
             JobKind::Install => self.package(&request.id, Some(request.catalog.as_deref().unwrap_or(COMMUNITY)))?,
             _ => self.package(&request.id, None)?,
         };
+        let now = Started {
+            version: installed_version(&package),
+        };
         // The install mode stays winget's default, which shows progress at most. "Silent" sounds right, but then Windows
         // Installer packages can't ask for administrator rights and fail with 1603.
-        *before = package.InstalledVersion().ok().and_then(|installed| text(installed.Version()));
 
         if request.kind == JobKind::Uninstall {
             let options: UninstallOptions = create(&UNINSTALL_OPTIONS)?;
             options.SetLogOutputPath(log)?;
+            *started = Some(now);
             let operation = self.manager.UninstallPackageAsync(&package, &options)?;
             let result = wait(&operation, Duration::MAX, || control.wish() == Wish::StopWaiting)?;
             let ok = result.Status()? == UninstallResultStatus::Ok;
@@ -371,6 +380,7 @@ impl Winget {
                 .find(|version| version.Version().is_ok_and(|version| version == wanted.as_str()));
             options.SetPackageVersionId(&version.ok_or(AppError::new(ErrorCode::NotFound))?)?;
         }
+        *started = Some(now);
         let operation = match request.kind {
             JobKind::Upgrade => {
                 _ = options.SetAllowUpgradeToUnknownVersion(true);
@@ -408,9 +418,18 @@ impl Winget {
         ))
     }
 
+    /// Like `installed`, but fails when winget couldn't match a single app: the list would be empty.
+    pub fn installed_for_list(&self) -> Answer<(Vec<(InstalledApp, IconSource)>, bool)> {
+        let (apps, complete) = self.installed()?;
+        if !complete && apps.iter().all(|(app, _)| app.catalog.is_none()) {
+            return Err(AppError::new(ErrorCode::NoNetwork));
+        }
+        Ok((apps, complete))
+    }
+
     /// `winget export` for the apps a person would call apps.
-    pub fn export(&self) -> Answer<list::AppList> {
-        let (apps, _) = self.installed()?;
+    pub fn export(&self) -> Answer<(list::AppList, bool)> {
+        let (apps, complete) = self.installed_for_list()?;
         let mut sources = Vec::new();
         for source in self.sources()? {
             let mut ids: Vec<_> = apps
@@ -438,11 +457,12 @@ impl Winget {
             });
         }
         sources.retain(|source| !source.packages.is_empty());
-        Ok(list::AppList {
+        let list = list::AppList {
             schema: list::SCHEMA.into(),
             sources,
             win_get_version: self.version(),
-        })
+        };
+        Ok((list, complete))
     }
 
     /// Which of these ids exist, with their proper spelling and name.
@@ -465,36 +485,63 @@ impl Winget {
     }
 }
 
+/// What was there when winget began with a job.
+struct Started {
+    version: Option<String>,
+}
+
+fn installed_version(package: &CatalogPackage) -> Option<String> {
+    package.InstalledVersion().ok().and_then(|installed| text(installed.Version()))
+}
+
 /// Runs one job and tells how it ended.
 pub fn run(request: &JobRequest, control: &Control, log: PathBuf) -> Finished {
-    let mut before = None;
-    let mut attempt = || Winget::connect()?.execute(request, control, &HSTRING::from(log.as_path()), &mut before);
-    let result = attempt();
-    let outcome = match result {
-        _ if control.wish() == Wish::StopWaiting => Outcome::Failed(AppError::new(ErrorCode::StoppedWaiting)),
-        Ok(Outcome::Done { reboot }) => {
+    let path = HSTRING::from(log.as_path());
+    let begin = Instant::now();
+    let mut started = None;
+    let result = loop {
+        let result = Winget::connect()
+            .map_err(AppError::from)
+            .and_then(|winget| winget.execute(request, control, &path, &mut started));
+        match &result {
+            // The job before may have updated winget itself, which is away for some seconds then.
+            Err(error)
+                if started.is_none()
+                    && matches!(error.code, ErrorCode::ConnectionLost | ErrorCode::WingetMissing)
+                    && control.wish() == Wish::GoOn
+                    && begin.elapsed() < Duration::from_secs(30) =>
+            {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            _ => break result,
+        }
+    };
+    let outcome = match (result, &started) {
+        (Ok(Outcome::Done { reboot }), Some(started)) => {
             // winget is done as soon as the process it started is. Uninstallers often leave a copy of themselves to do
             // the work, and winget's own list needs a moment too.
             let limit = if request.kind == JobKind::Uninstall { 30 } else { 10 };
-            let arrived = arrived(request, before.as_deref(), Duration::from_secs(limit));
-            if request.kind == JobKind::Uninstall && !arrived && !reboot {
+            let arrived = arrived(request, started, control, Duration::from_secs(limit));
+            if request.kind == JobKind::Uninstall && arrived == Some(false) && !reboot {
                 Outcome::Failed(AppError::new(ErrorCode::StillInstalled))
             } else {
                 Outcome::Done { reboot }
             }
         }
-        Ok(outcome) => outcome,
+        (Ok(outcome), _) => outcome,
+        (Err(_), None) if control.wish() == Wish::Cancel => Outcome::Cancelled,
+        (Err(_), _) if control.wish() == Wish::StopWaiting => Outcome::Failed(AppError::new(ErrorCode::StoppedWaiting)),
         // The refused administrator prompt and our own cancel arrive as an error of the call.
-        Err(error) if error.detail.as_deref() == Some("0x800704C7") => Outcome::Cancelled,
+        (Err(error), _) if error.detail.as_deref() == Some("0x800704C7") => Outcome::Cancelled,
         // winget stops in the middle of a job when it updates itself, and the job goes on.
-        Err(error) if error.code == ErrorCode::ConnectionLost => {
-            if arrived(request, before.as_deref(), Duration::from_secs(60)) {
+        (Err(error), Some(started)) if error.code == ErrorCode::ConnectionLost => {
+            if arrived(request, started, control, Duration::from_secs(60)) == Some(true) {
                 Outcome::Done { reboot: false }
             } else {
                 Outcome::Failed(error)
             }
         }
-        Err(error) => Outcome::Failed(error),
+        (Err(error), _) => Outcome::Failed(error),
     };
     Finished {
         outcome,
@@ -502,28 +549,33 @@ pub fn run(request: &JobRequest, control: &Control, log: PathBuf) -> Finished {
     }
 }
 
-/// Waits until the list of installed apps shows what the job was for.
-fn arrived(request: &JobRequest, before: Option<&str>, limit: Duration) -> bool {
-    let start = Instant::now();
+/// Waits until the list of installed apps shows what the job was for. `None` when winget can't tell.
+fn arrived(request: &JobRequest, started: &Started, control: &Control, limit: Duration) -> Option<bool> {
+    let begin = Instant::now();
     loop {
         let found = Winget::connect()
             .map_err(AppError::from)
             .and_then(|winget| winget.installed_package(&request.id));
-        let there = found.map(|package| {
-            let version = package.map(|package| package.InstalledVersion().ok().and_then(|installed| text(installed.Version())));
-            match (request.kind, version) {
-                (JobKind::Uninstall, version) => version.is_none(),
-                (_, None) => false,
-                (_, Some(version)) => before.is_none() || version.as_deref() != before || version == request.version,
-            }
-        });
-        if there.unwrap_or(false) {
-            return true;
-        }
-        if start.elapsed() > limit {
-            return false;
+        let there = found
+            .ok()
+            .map(|package| shows(request, started.version.as_deref(), package.as_ref().map(installed_version)));
+        if there == Some(true) || begin.elapsed() > limit || control.wish() == Wish::StopWaiting {
+            return there;
         }
         std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// `now` is `None` without the app and `Some(None)` when it doesn't tell its version.
+fn shows(request: &JobRequest, before: Option<&str>, now: Option<Option<String>>) -> bool {
+    let Some(now) = now else {
+        return request.kind == JobKind::Uninstall;
+    };
+    let Some(now) = now.as_deref() else { return false };
+    match request.kind {
+        // Runtimes come in several versions under one id.
+        JobKind::Uninstall => before.is_some_and(|before| before != now),
+        _ => before != Some(now) || request.version.as_deref() == Some(now),
     }
 }
 
@@ -729,6 +781,31 @@ mod tests {
     use windows::Win32::System::Registry::{RegCreateKeyW, RegDeleteKeyW};
 
     use super::*;
+
+    #[test]
+    fn a_job_only_counts_when_the_list_shows_it() {
+        let shows = |kind, wanted: Option<&str>, before, now: Option<Option<&str>>| {
+            let request = JobRequest {
+                kind,
+                id: "a".into(),
+                name: "a".into(),
+                catalog: None,
+                version: wanted.map(Into::into),
+            };
+            shows(&request, before, now.map(|version| version.map(Into::into)))
+        };
+        let (old, new) = (Some("1.0"), Some("2.0"));
+        assert!(shows(JobKind::Upgrade, None, old, Some(new)));
+        assert!(!shows(JobKind::Upgrade, None, old, Some(old)));
+        assert!(!shows(JobKind::Upgrade, None, old, Some(None)));
+        assert!(shows(JobKind::Install, None, None, Some(new)));
+        assert!(shows(JobKind::Install, old, old, Some(old)));
+        assert!(!shows(JobKind::Install, None, None, None));
+        assert!(shows(JobKind::Uninstall, None, old, None));
+        assert!(!shows(JobKind::Uninstall, None, old, Some(old)));
+        assert!(shows(JobKind::Uninstall, None, old, Some(new)));
+        assert!(!shows(JobKind::Uninstall, None, None, Some(None)));
+    }
 
     #[test]
     fn notices_a_class_somebody_planted() {

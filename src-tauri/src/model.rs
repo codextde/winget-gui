@@ -58,6 +58,12 @@ pub struct InstalledApp {
     pub system: bool,
 }
 
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Exported {
+    /// False when apps may be missing in the file.
+    pub complete: bool,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Installed {
     pub apps: Vec<InstalledApp>,

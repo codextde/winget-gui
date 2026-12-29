@@ -72,7 +72,7 @@ const TONES: Partial<Record<Job['state'], string>> = {
         {{ t().cancel }}
       </button>
     } @else if (hanging()) {
-      <button type="button" class="btn" (click)="jobs.cancel(job())">
+      <button type="button" class="btn" (click)="jobs.stopWaiting(job())">
         {{ t().stopWaiting }}
       </button>
     }

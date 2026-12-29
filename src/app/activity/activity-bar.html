@@ -57,7 +57,7 @@
           type="button"
           class="btn btn-quiet"
           [title]="t().takesLong"
-          (click)="jobs.cancel(job)"
+          (click)="jobs.stopWaiting(job)"
         >
           {{ t().stopWaiting }}
         </button>

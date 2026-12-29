@@ -3,6 +3,7 @@ import {
   AppUpdate,
   Backend,
   Details,
+  Exported,
   ImportPreview,
   Installed,
   InstalledApp,
@@ -198,9 +199,12 @@ export class DemoBackend extends Backend {
     const job = this.queue.find((entry) => entry.jobId === jobId);
     if (job?.state === 'queued' || job?.state === 'downloading') {
       this.change(jobId, { state: 'cancelled', progress: null, bytesDone: null, bytesTotal: null });
-    } else if (job?.state === 'working') {
-      this.change(jobId, { state: 'failed', error: { code: 'stopped_waiting', detail: null } });
     }
+  }
+
+  async stopWaiting(jobId: number): Promise<void> {
+    if (this.stateOf(jobId) !== 'working') return;
+    this.change(jobId, { state: 'failed', error: { code: 'stopped_waiting', detail: null } });
   }
 
   async retry(jobId: number): Promise<void> {
@@ -217,9 +221,9 @@ export class DemoBackend extends Backend {
 
   openLog = () => this.wait(50);
 
-  async exportList(): Promise<boolean> {
+  async exportList(): Promise<Exported> {
     await this.wait(400);
-    return true;
+    return { complete: !this.options.has('incomplete') };
   }
 
   async importList(): Promise<ImportPreview> {

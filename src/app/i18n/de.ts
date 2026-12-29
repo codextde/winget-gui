@@ -57,6 +57,8 @@ export const de: Dictionary = {
   exportList: 'App-Liste exportieren …',
   importList: 'App-Liste importieren …',
   exported: 'Die App-Liste ist gespeichert.',
+  exportedPartly:
+    'Die App-Liste ist gespeichert, aber winget konnte nicht jede App prüfen. Einige fehlen vielleicht darin.',
   updatesAvailable: 'Updates verfügbar',
   otherApps: 'Weitere Apps auf diesem PC',
   allApps: 'Apps auf diesem PC',

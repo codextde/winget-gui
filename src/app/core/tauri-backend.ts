@@ -4,6 +4,7 @@ import {
   AppUpdate,
   Backend,
   Details,
+  Exported,
   ImportPreview,
   Installed,
   Job,
@@ -37,11 +38,12 @@ export class TauriBackend extends Backend {
   jobs = () => call<Job[]>('jobs');
   enqueue = (requests: JobRequest[]) => call<void>('enqueue', { requests });
   cancel = (jobId: number) => call<void>('cancel', { jobId });
+  stopWaiting = (jobId: number) => call<void>('stop_waiting', { jobId });
   retry = (jobId: number) => call<void>('retry', { jobId });
   clearFinished = () => call<void>('clear_finished');
   openLog = (jobId: number) => call<void>('open_log', { jobId });
 
-  exportList = () => call<boolean>('export_list');
+  exportList = () => call<Exported | null>('export_list');
   importList = () => call<ImportPreview | null>('import_list');
 
   openUrl = (url: string) => call<void>('open_url', { url });
