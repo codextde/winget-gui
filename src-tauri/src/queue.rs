@@ -7,8 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::error::{AppError, Outcome};
-use crate::model::{Job, JobRequest, JobState};
-use crate::winget::OURSELVES;
+use crate::model::{Job, JobRequest, JobState, OURSELVES};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 

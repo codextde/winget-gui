@@ -15,7 +15,7 @@ use windows_future::{AsyncOperationProgressHandler, AsyncStatus, IAsyncOperation
 use crate::classify::is_system;
 use crate::error::{AppError, ErrorCode, Outcome, connection_lost};
 use crate::icons::IconSource;
-use crate::model::{Details, InstalledApp, JobKind, JobRequest, Scope, SearchHit, SearchResult};
+use crate::model::{Details, InstalledApp, JobKind, JobRequest, OURSELVES, Scope, SearchHit, SearchResult};
 use crate::queue::{Control, Finished, Progress, Wish};
 use crate::{list, rank};
 
@@ -26,8 +26,6 @@ mod api {
 
 use api::*;
 
-/// This app in winget's catalog. It updates itself, and its installer closes it: the jobs after it would never run.
-pub const OURSELVES: &str = "Codext.WingetGUI";
 /// The community catalog every winget knows.
 const COMMUNITY: &str = "winget";
 const SEARCH_WINDOW: u32 = 300;
