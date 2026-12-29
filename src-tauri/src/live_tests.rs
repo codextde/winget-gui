@@ -15,6 +15,9 @@ const JQ: &str = "jqlang.jq";
 
 fn prepare() {
     unsafe { _ = CoIncrementMTAUsage() };
+    // winget watches this key to notice removed apps. Our installer writes to it, a new account on a build server lacks it.
+    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall";
+    _ = std::process::Command::new("reg").args(["add", key, "/f"]).output();
     // Windows looks for this file next to the program that calls winget (vendor/README.md).
     let file = std::env::current_exe().unwrap().with_file_name("Microsoft.Management.Deployment.winmd");
     if !file.exists() {
