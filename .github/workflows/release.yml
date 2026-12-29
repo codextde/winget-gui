@@ -36,7 +36,6 @@ jobs:
           - { arch: arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    environment: release
     defaults:
       run:
         shell: bash
@@ -51,6 +50,41 @@ jobs:
         with:
           toolchain: stable
       - run: pnpm install --frozen-lockfile
+      - run: pnpm tauri build --ci --no-bundle --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program-${{ matrix.arch }}
+          path: src-tauri/target/${{ matrix.target }}/release/winget-gui.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # Dependencies run code while they are built, so the keys are only on a machine that builds nothing.
+  sign:
+    name: Sign (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, target: x86_64-pc-windows-msvc }
+          - { arch: arm64, target: aarch64-pc-windows-msvc }
+    runs-on: windows-2025
+    timeout-minutes: 30
+    environment: release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: program-${{ matrix.arch }}
+          path: src-tauri/target/${{ matrix.target }}/release
 
       - name: Set up signing
         run: |
@@ -59,10 +93,6 @@ jobs:
           echo "JSIGN_JAR=$(cygpath -m "$RUNNER_TEMP/jsign.jar")" >> "$GITHUB_ENV"
           jq -n --arg bash "$(cygpath -m "$(command -v bash)")" --arg script "$(cygpath -m "$GITHUB_WORKSPACE/scripts/windows-sign.sh")" \
             '{bundle: {windows: {signCommand: {cmd: $bash, args: [$script, "%1"]}}}}' > "$RUNNER_TEMP/sign.json"
-
-      # Dependencies run code while they are built, so the keys only show up afterwards.
-      - name: Build
-        run: pnpm tauri build --ci --no-bundle --target ${{ matrix.target }}
 
       - name: Bundle and sign
         env:
@@ -94,7 +124,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [check, build]
+    needs: [check, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
