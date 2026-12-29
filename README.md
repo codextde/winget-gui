@@ -26,7 +26,7 @@ English and German, light and dark. No account, no tracking, no ads.
 
 - Winget GUI asks winget through its official programming interface. What it shows and installs is exactly what winget knows and does; the programs come straight from their publishers.
 - Some installers ask for administrator rights. That is the installer of the program, not Winget GUI, which never needs them.
-- Programs are installed silently, and their package terms are accepted for you, like with `winget install --silent --accept-package-agreements`. License and homepage are in the details.
+- Programs install without a wizard, at most with a small progress window, and their package terms are accepted for you, like with `winget install --accept-package-agreements`. License and homepage are in the details.
 - The Microsoft Store as a source is left out: it wants its own terms accepted and your region sent. Sources you added to winget yourself are searched too.
 
 ## Development
