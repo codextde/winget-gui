@@ -71,7 +71,7 @@ fn on_a_tile(logo: &[u8]) -> Option<Vec<u8>> {
     let mut decoder = png::Decoder::new(Cursor::new(logo));
     decoder.set_transformations(png::Transformations::ALPHA | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
-    let mut data = vec![0; reader.output_buffer_size()?];
+    let mut data = vec![0; reader.output_buffer_size().filter(|size| *size < 1 << 24)?];
     let info = reader.next_frame(&mut data).ok()?;
     data.truncate(info.buffer_size());
     let mut pixels: Vec<[u8; 4]> = match info.color_type {
@@ -80,7 +80,7 @@ fn on_a_tile(logo: &[u8]) -> Option<Vec<u8>> {
         _ => return None,
     };
     let white = |&[red, green, blue, alpha]: &[u8; 4]| alpha < 32 || red.min(green).min(blue) > 230;
-    if !pixels.iter().all(white) {
+    if !pixels.iter().all(white) || pixels.iter().all(|pixel| pixel[3] < 32) {
         return None;
     }
     for pixel in &mut pixels {
@@ -255,6 +255,7 @@ mod tests {
         assert_eq!(tiled, encode(2, 1, &[255, 255, 255, 255, TILE[0], TILE[1], TILE[2], 255]).unwrap());
         assert!(on_a_tile(&logo([200, 30, 30, 255])).is_none());
         assert!(on_a_tile(&tiled).is_none());
+        assert!(on_a_tile(&logo([0, 0, 0, 0])).is_none());
         assert!(on_a_tile(b"no picture").is_none());
     }
 
