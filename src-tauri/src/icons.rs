@@ -1,5 +1,7 @@
 //! Icons of installed apps, from the same places Windows' own app list takes them.
 
+use std::io::Cursor;
+
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use windows::Foundation::Size;
@@ -17,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, I
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
 const SIZE: u32 = 64;
+const TILE: [u8; 3] = [0x0F, 0x6C, 0xBD];
 
 /// Where the icon of an app can be found; reading it waits until somebody wants to see it.
 #[derive(Clone, Debug)]
@@ -32,7 +35,10 @@ impl IconSource {
 
     pub fn load(&self) -> Option<String> {
         let png = match self {
-            Self::Msix(family) => msix(family)?,
+            Self::Msix(family) => {
+                let logo = msix(family)?;
+                on_a_tile(&logo).unwrap_or(logo)
+            }
             Self::Uninstall(codes) => codes.iter().find_map(|code| from_location(&location(code)?))?,
         };
         Some(format!("data:image/png;base64,{}", BASE64_STANDARD.encode(png)))
@@ -58,6 +64,33 @@ fn msix(family: &str) -> Option<Vec<u8>> {
     let mut bytes = vec![0; size as usize];
     reader.ReadBytes(&mut bytes).ok()?;
     bytes.starts_with(b"\x89PNG").then_some(bytes)
+}
+
+/// Some logos are plain white because Windows itself puts them on a colour. `None` for all others.
+fn on_a_tile(logo: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = png::Decoder::new(Cursor::new(logo));
+    decoder.set_transformations(png::Transformations::ALPHA | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut data = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut data).ok()?;
+    data.truncate(info.buffer_size());
+    let mut pixels: Vec<[u8; 4]> = match info.color_type {
+        png::ColorType::Rgba => data.as_chunks().0.to_vec(),
+        png::ColorType::GrayscaleAlpha => data.as_chunks().0.iter().map(|&[gray, alpha]| [gray, gray, gray, alpha]).collect(),
+        _ => return None,
+    };
+    let white = |&[red, green, blue, alpha]: &[u8; 4]| alpha < 32 || red.min(green).min(blue) > 230;
+    if !pixels.iter().all(white) {
+        return None;
+    }
+    for pixel in &mut pixels {
+        let alpha = u32::from(pixel[3]);
+        for (channel, tile) in pixel.iter_mut().zip(TILE) {
+            *channel = ((u32::from(*channel) * alpha + u32::from(tile) * (255 - alpha)) / 255) as u8;
+        }
+        pixel[3] = 255;
+    }
+    encode(info.width, info.height, pixels.as_flattened())
 }
 
 /// "C:\Program Files\App\app.exe,0" from the app's entry in the registry.
@@ -213,6 +246,16 @@ mod tests {
         for path in [r"\\server\share\a.ico", "//server/share/a.ico", r"\\?\UNC\server\a.ico", "app.exe", ""] {
             assert!(!on_a_drive(path), "{path}");
         }
+    }
+
+    #[test]
+    fn only_white_logos_get_a_tile() {
+        let logo = |colour: [u8; 4]| encode(2, 1, &[colour, [0, 0, 0, 0]].concat()).unwrap();
+        let tiled = on_a_tile(&logo([255, 255, 255, 255])).unwrap();
+        assert_eq!(tiled, encode(2, 1, &[255, 255, 255, 255, TILE[0], TILE[1], TILE[2], 255]).unwrap());
+        assert!(on_a_tile(&logo([200, 30, 30, 255])).is_none());
+        assert!(on_a_tile(&tiled).is_none());
+        assert!(on_a_tile(b"no picture").is_none());
     }
 
     #[test]
