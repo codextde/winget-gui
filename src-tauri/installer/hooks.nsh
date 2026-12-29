@@ -18,3 +18,8 @@
   SetRegView lastused
   old_done:
 !macroend
+
+; Without this, "winget uninstall --silent" opens the uninstaller and waits for a click.
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr SHCTX "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+!macroend

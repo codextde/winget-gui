@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.0.1 (2026-12-29)
 
 - Winget GUI no longer appears in its own list of updates, it updates itself
+- `winget uninstall --silent` removes Winget GUI without opening a window
 
 ## 1.0.0 (2026-12-29)
 
