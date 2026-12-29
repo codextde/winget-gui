@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent, Wry};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 use tauri_plugin_updater::UpdaterExt;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 
@@ -228,6 +228,15 @@ fn open_log(queue: State<Queue>, job_id: u32) -> Answer<()> {
     tauri_plugin_opener::open_path(log, None::<&str>).map_err(AppError::unknown)
 }
 
+fn list_dialog(window: &WebviewWindow) -> FileDialogBuilder<Wry> {
+    let dialog = window.dialog().file().set_parent(window).add_filter("JSON", &["json"]);
+    // Without it, Windows starts in the folder of the program.
+    match window.path().document_dir() {
+        Ok(folder) => dialog.set_directory(folder),
+        Err(_) => dialog,
+    }
+}
+
 #[tauri::command]
 async fn export_list(window: WebviewWindow) -> Answer<Option<Exported>> {
     let (list, complete) = ask(|winget| winget.export()).await?;
@@ -238,7 +247,7 @@ async fn export_list(window: WebviewWindow) -> Answer<Option<Exported>> {
         } else {
             "My apps.json"
         };
-        let dialog = window.dialog().file().set_parent(&window).add_filter("JSON", &["json"]).set_file_name(name);
+        let dialog = list_dialog(&window).set_file_name(name);
         let Some(file) = dialog.blocking_save_file() else { return Ok(None) };
         std::fs::write(file.into_path().map_err(AppError::unknown)?, text).map_err(AppError::unknown)?;
         Ok(Some(Exported { complete }))
@@ -249,7 +258,7 @@ async fn export_list(window: WebviewWindow) -> Answer<Option<Exported>> {
 #[tauri::command]
 async fn import_list(window: WebviewWindow) -> Answer<Option<ImportPreview>> {
     blocking(move || {
-        let dialog = window.dialog().file().set_parent(&window).add_filter("JSON", &["json"]);
+        let dialog = list_dialog(&window);
         let Some(file) = dialog.blocking_pick_file() else { return Ok(None) };
         let text = std::fs::read_to_string(file.into_path().map_err(AppError::unknown)?).map_err(AppError::unknown)?;
         let list = list::read(&text).map_err(AppError::unknown)?;
